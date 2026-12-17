@@ -67,6 +67,8 @@ data class MainUiState(
     val errorMessage: String? = null,
     val activeDialog: ActiveDialog? = null,
     val activePlayerTask: DownloadTask? = null,
+    val isBrowserOpen: Boolean = false,
+    val browserInitialUrl: String = "https://duckduckgo.com",
     val forceUpdate: ForceUpdateState = ForceUpdateState(),
     val pendingCrashReport: CrashReport? = null
 )
@@ -294,6 +296,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openAuthSetup() {
         _uiState.update { it.copy(activeDialog = ActiveDialog.AuthSetup) }
+    }
+
+    fun openBrowser(initialUrl: String? = null) {
+        val candidate = (initialUrl ?: _uiState.value.query).trim()
+        val urlToOpen = if (candidate.startsWith("http://", true) || candidate.startsWith("https://", true)) {
+            candidate
+        } else {
+            "https://duckduckgo.com"
+        }
+        _uiState.update {
+            it.copy(
+                isBrowserOpen = true,
+                browserInitialUrl = urlToOpen
+            )
+        }
+    }
+
+    fun closeBrowser() {
+        _uiState.update { it.copy(isBrowserOpen = false) }
+    }
+
+    fun openSingleSetupFromBrowser(details: VideoDownloadDetails) {
+        _uiState.update { it.copy(activeDialog = ActiveDialog.SingleSetup(details)) }
+    }
+
+    fun extractFromBrowser(url: String) {
+        submitQuery(url)
     }
 
     fun clearBanner() {

@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -109,6 +110,7 @@ import com.mexxz.mediadownloader.core.VideoDownloadOption
 import com.mexxz.mediadownloader.core.VideoItem
 import com.mexxz.mediadownloader.core.VideoQualityPreference
 import com.mexxz.mediadownloader.core.formatBytes
+import com.mexxz.mediadownloader.ui.browser.InAppBrowserScreen
 import com.mexxz.mediadownloader.ui.components.AuthSetupDialog
 import com.mexxz.mediadownloader.ui.components.CrashReportDialog
 import com.mexxz.mediadownloader.ui.components.ForceUpdateDialog
@@ -157,6 +159,10 @@ fun MainScreen(
     onSubmitQuery: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenAuth: () -> Unit,
+    onOpenBrowser: (String?) -> Unit,
+    onCloseBrowser: () -> Unit,
+    onBrowserDownloadDetected: (com.mexxz.mediadownloader.core.VideoDownloadDetails) -> Unit,
+    onBrowserExtractPage: (String) -> Unit,
     onDismissDialog: () -> Unit,
     onClearBanner: () -> Unit,
     onStartSingle: (
@@ -293,6 +299,18 @@ fun MainScreen(
                         }
 
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            IconButton(
+                                onClick = { onOpenBrowser(null) },
+                                colors = IconButtonDefaults.iconButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                                )
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Public,
+                                    contentDescription = "Ad-Free Browser",
+                                    tint = SkyCyan
+                                )
+                            }
                             IconButton(
                                 onClick = {
                                     activeTab = if (activeTab == "history") "queue" else "history"
@@ -480,6 +498,17 @@ fun MainScreen(
                                 modifier = Modifier.size(46.dp)
                             ) {
                                 Icon(Icons.Rounded.ContentPaste, contentDescription = "Paste")
+                            }
+
+                            FilledTonalIconButton(
+                                onClick = { onOpenBrowser(uiState.query.takeIf { it.isNotBlank() }) },
+                                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = SkyCyan.copy(alpha = 0.22f),
+                                    contentColor = SkyCyan
+                                ),
+                                modifier = Modifier.size(46.dp)
+                            ) {
+                                Icon(Icons.Rounded.Public, contentDescription = "Open Ad-Free Browser")
                             }
 
                             Button(
@@ -671,6 +700,15 @@ fun MainScreen(
                     }
                 }
             }
+        }
+
+        if (uiState.isBrowserOpen) {
+            InAppBrowserScreen(
+                initialUrl = uiState.browserInitialUrl,
+                onClose = onCloseBrowser,
+                onDownloadDetected = onBrowserDownloadDetected,
+                onExtractPageUrl = onBrowserExtractPage
+            )
         }
 
         uiState.activePlayerTask?.let { playerTask ->

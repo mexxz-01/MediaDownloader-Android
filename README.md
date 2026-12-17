@@ -31,7 +31,7 @@
 | Feature | Details |
 | :--- | :--- |
 | 🔀 **Universal Site Engine** | Supports **YouTube** (`youtube.com`, `youtu.be`), **TikTok** (`tiktok.com`, `vt.tiktok.com`, `vm.tiktok.com`), **Facebook** (`facebook.com`, `fb.watch`, Reels), and **any video website** (HTML5, OpenGraph, JS-rendered players & adult/streaming sites via WebView sniffer) |
-| 📡 **HLS (`.m3u8`) + 16-Thread Engine** | Multi-threaded `.m3u8` HLS segment downloader (with AES-128 & `#EXT-X-MAP` support) alongside 16-thread HTTP Byte-Range parallel downloads |
+| 🛡️ **Built-in Ad-Free Browser (Brave-Style)** | Browse any website with network-level ad/tracker/pop-under blocking (`AdBlockEngine`), live blocked-ads shield counter, and direct one-tap **Download Media** button while watching |
 | 🎬 **YouTube 4K/2K + TikTok HD No-Watermark** | Full support for YouTube `2160p60`/`1440p60`/`1080p60` (`MP4`/`WEBM`/`M4A`/`OPUS`) and TikTok `1080p HD No Watermark`, `MP3`, & multi-slide Photo Carousels |
 | 🧊 **100% Pure Liquid Glass UI** | Selectable **System**, **Dark**, **Light**, and **Liquid Glass** (native Android 13+ GPU `RenderEffect` refraction) themes |
 | 🎞️ **Built-in MX-Style Video Player** | Fullscreen Media3 ExoPlayer with swipe brightness/volume gestures, double-tap ±10s seek, playback speed (`0.5x–2.0x`), Fit/Zoom/Stretch modes & lock controls |
@@ -49,7 +49,7 @@
 ```
 
 The signed APK is generated at:
-`app/build/outputs/apk/release/MediaDownloader-v1.1.0-By-Mexxz.apk`
+`app/build/outputs/apk/release/MediaDownloader-v1.2.0-By-Mexxz.apk`
 
 ---
 
