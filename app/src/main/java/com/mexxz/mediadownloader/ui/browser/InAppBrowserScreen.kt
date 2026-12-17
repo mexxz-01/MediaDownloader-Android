@@ -52,6 +52,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
@@ -65,6 +66,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -93,11 +95,17 @@ import com.mexxz.mediadownloader.core.UniversalWebExtractor
 import com.mexxz.mediadownloader.core.VideoDownloadDetails
 import com.mexxz.mediadownloader.core.VideoDownloadOption
 import com.mexxz.mediadownloader.core.VideoItem
+import com.mexxz.mediadownloader.core.formatBytes
 import com.mexxz.mediadownloader.ui.theme.CrimsonAccent
 import com.mexxz.mediadownloader.ui.theme.SkyCyan
 import com.mexxz.mediadownloader.ui.theme.SuccessGreen
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONTokener
+import java.net.URI
 import java.net.URLEncoder
 import java.util.Locale
 
@@ -105,14 +113,22 @@ data class SniffedBrowserMedia(
     val url: String,
     val title: String,
     val headers: Map<String, String>,
-    val isHls: Boolean
+    val isHls: Boolean,
+    val qualityLabel: String = if (isHls) "HLS Stream" else "MP4 Video",
+    val height: Int = 720,
+    val bitrateBps: Int = 0,
+    val contentLength: Long = -1L,
+    val durationSeconds: Long = 0L,
+    val formatExt: String = if (isHls) "m3u8" else "mp4",
+    val isProbed: Boolean = false
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun InAppBrowserScreen(
-    initialUrl: String = "https://duckduckgo.com",
+    initialUrl: String = "https://www.google.com",
+    httpClient: OkHttpClient,
     onClose: () -> Unit,
     onDownloadDetected: (VideoDownloadDetails) -> Unit,
     onExtractPageUrl: (String) -> Unit
@@ -121,7 +137,9 @@ fun InAppBrowserScreen(
     var webView by remember { mutableStateOf<WebView?>(null) }
     var currentUrl by remember { mutableStateOf(initialUrl) }
     var urlInput by remember { mutableStateOf(initialUrl) }
-    var pageTitle by remember { mutableStateOf("Private Ad-Free Browser") }
+    var pageTitle by remember { mutableStateOf("Google") }
+    var domVideoHeight by remember { mutableIntStateOf(0) }
+    var domVideoDuration by remember { mutableIntStateOf(0) }
     var loadProgress by remember { mutableIntStateOf(0) }
     var isLoading by remember { mutableStateOf(false) }
     var canGoBack by remember { mutableStateOf(false) }
@@ -129,9 +147,23 @@ fun InAppBrowserScreen(
     var shieldsEnabled by remember { mutableStateOf(true) }
     var blockedCount by remember { mutableIntStateOf(0) }
     var showMediaSheet by remember { mutableStateOf(false) }
+    var isProbingMedia by remember { mutableStateOf(false) }
 
     val detectedMedia = remember { mutableStateListOf<SniffedBrowserMedia>() }
     val seenUrls = remember { HashSet<String>() }
+
+    fun inferQualityFromUrl(url: String): Pair<Int, String?> {
+        val lower = url.lowercase(Locale.US)
+        return when {
+            lower.contains("2160") || lower.contains("4k") -> 2160 to "4K 2160p"
+            lower.contains("1440") || lower.contains("2k") -> 1440 to "2K 1440p"
+            lower.contains("1080") -> 1080 to "1080p Full HD"
+            lower.contains("720") -> 720 to "720p HD"
+            lower.contains("480") -> 480 to "480p SD"
+            lower.contains("360") -> 360 to "360p"
+            else -> 0 to null
+        }
+    }
 
     fun registerMediaCandidate(rawUrl: String, headers: Map<String, String>) {
         val clean = rawUrl.trim()
@@ -151,13 +183,23 @@ fun InAppBrowserScreen(
             lower.contains("videoplayback")
         if (isMedia && synchronized(seenUrls) { seenUrls.add(clean) }) {
             val isHls = lower.contains(".m3u8")
+            val isWebm = lower.substringBefore('?').endsWith(".webm")
+            val (urlH, urlLabel) = inferQualityFromUrl(clean)
+            val bestH = if (urlH > 0) urlH else if (domVideoHeight > 0) domVideoHeight else 720
+            val fmt = if (isHls) "HLS" else if (isWebm) "WEBM" else "MP4"
+            val qLabel = urlLabel ?: if (bestH > 0) "${bestH}p • $fmt" else fmt
+
             detectedMedia.add(
                 0,
                 SniffedBrowserMedia(
                     url = clean,
                     title = pageTitle.ifBlank { "Browser Video" },
                     headers = headers,
-                    isHls = isHls
+                    isHls = isHls,
+                    qualityLabel = qLabel,
+                    height = bestH,
+                    durationSeconds = domVideoDuration.toLong(),
+                    formatExt = if (isHls) "m3u8" else if (isWebm) "webm" else "mp4"
                 )
             )
         }
@@ -167,11 +209,15 @@ fun InAppBrowserScreen(
         val js = """
             (function() {
                 var urls = [];
+                var maxH = 0;
+                var dur = 0;
                 document.querySelectorAll('video, source').forEach(function(el) {
                     if (el.src) urls.push(el.src);
                     if (el.currentSrc) urls.push(el.currentSrc);
+                    if (el.videoHeight && el.videoHeight > maxH) maxH = el.videoHeight;
+                    if (el.duration && isFinite(el.duration) && el.duration > dur) dur = Math.floor(el.duration);
                 });
-                return JSON.stringify({ title: document.title || '', urls: urls });
+                return JSON.stringify({ title: document.title || '', urls: urls, height: maxH, duration: dur });
             })();
         """.trimIndent()
         view?.evaluateJavascript(js) { raw ->
@@ -182,6 +228,11 @@ fun InAppBrowserScreen(
                 val obj = org.json.JSONObject(unquoted)
                 val t = obj.optString("title")
                 if (t.isNotBlank()) pageTitle = t
+                val h = obj.optInt("height", 0)
+                if (h > 0) domVideoHeight = h
+                val d = obj.optInt("duration", 0)
+                if (d > 0) domVideoDuration = d
+
                 val arr = obj.optJSONArray("urls") ?: JSONArray()
                 val ck = runCatching { CookieManager.getInstance().getCookie(pageUrl) }.getOrNull().orEmpty()
                 val hdrs = buildMap {
@@ -197,6 +248,81 @@ fun InAppBrowserScreen(
         }
     }
 
+    // Probe unprobed media entries when the bottom sheet opens to show exact resolution, bitrate & file size
+    LaunchedEffect(showMediaSheet, detectedMedia.size) {
+        if (!showMediaSheet) return@LaunchedEffect
+        val pending = detectedMedia.filter { !it.isProbed }
+        if (pending.isEmpty()) return@LaunchedEffect
+
+        isProbingMedia = true
+        withContext(Dispatchers.IO) {
+            for (item in pending) {
+                runCatching {
+                    if (item.isHls) {
+                        val req = Request.Builder().url(item.url).apply {
+                            item.headers.forEach { (k, v) -> header(k, v) }
+                        }.build()
+                        httpClient.newCall(req).execute().use { resp ->
+                            val text = resp.body?.string().orEmpty()
+                            if (text.contains("#EXT-X-STREAM-INF")) {
+                                val variants = parseHlsMasterVariants(item, text)
+                                withContext(Dispatchers.Main) {
+                                    val idx = detectedMedia.indexOfFirst { it.url == item.url }
+                                    if (idx >= 0) detectedMedia.removeAt(idx)
+                                    variants.forEach { v ->
+                                        if (synchronized(seenUrls) { seenUrls.add(v.url) }) {
+                                            detectedMedia.add(v)
+                                        }
+                                    }
+                                    detectedMedia.sortByDescending { it.height }
+                                }
+                            } else {
+                                val segCount = text.lines().count { it.isNotBlank() && !it.startsWith("#") }
+                                withContext(Dispatchers.Main) {
+                                    val idx = detectedMedia.indexOfFirst { it.url == item.url }
+                                    if (idx >= 0) {
+                                        detectedMedia[idx] = item.copy(
+                                            qualityLabel = "${item.height}p • HLS ($segCount segments)",
+                                            isProbed = true
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        val probeReq = Request.Builder()
+                            .url(item.url)
+                            .apply { item.headers.forEach { (k, v) -> header(k, v) } }
+                            .header("Range", "bytes=0-0")
+                            .build()
+                        httpClient.newCall(probeReq).execute().use { resp ->
+                            val rangeLen = resp.header("Content-Range")
+                                ?.substringAfter('/', "")
+                                ?.trim()
+                                ?.toLongOrNull()
+                            val len = rangeLen ?: resp.header("Content-Length")?.toLongOrNull() ?: -1L
+                            withContext(Dispatchers.Main) {
+                                val idx = detectedMedia.indexOfFirst { it.url == item.url }
+                                if (idx >= 0) {
+                                    detectedMedia[idx] = item.copy(
+                                        contentLength = len,
+                                        isProbed = true
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }.onFailure {
+                    withContext(Dispatchers.Main) {
+                        val idx = detectedMedia.indexOfFirst { it.url == item.url }
+                        if (idx >= 0) detectedMedia[idx] = item.copy(isProbed = true)
+                    }
+                }
+            }
+        }
+        isProbingMedia = false
+    }
+
     fun navigateTo(rawInput: String) {
         focusManager.clearFocus()
         val trimmed = rawInput.trim()
@@ -205,7 +331,7 @@ fun InAppBrowserScreen(
             trimmed.startsWith("http://", true) || trimmed.startsWith("https://", true) -> trimmed
             Regex("""^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(/.*)?$""").matches(trimmed) && !trimmed.contains(" ") ->
                 "https://$trimmed"
-            else -> "https://duckduckgo.com/?q=${URLEncoder.encode(trimmed, "UTF-8")}"
+            else -> "https://www.google.com/search?q=${URLEncoder.encode(trimmed, "UTF-8")}"
         }
         webView?.loadUrl(dest)
     }
@@ -225,7 +351,6 @@ fun InAppBrowserScreen(
             .background(Color(0xFF0A101D))
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top Brave-style Address & Shield Bar
             Surface(
                 color = Color(0xFF131D31),
                 tonalElevation = 4.dp
@@ -246,7 +371,6 @@ fun InAppBrowserScreen(
                             Icon(Icons.Rounded.Close, contentDescription = "Close Browser", tint = Color.White)
                         }
 
-                        // Address Bar Pill
                         Surface(
                             shape = RoundedCornerShape(50),
                             color = Color(0xFF1E2B45),
@@ -285,7 +409,6 @@ fun InAppBrowserScreen(
                             }
                         }
 
-                        // Brave-style AdBlock Shield Pill
                         Surface(
                             shape = RoundedCornerShape(50),
                             color = if (shieldsEnabled) CrimsonAccent.copy(alpha = 0.22f) else Color(0xFF23304A),
@@ -317,7 +440,6 @@ fun InAppBrowserScreen(
                         }
                     }
 
-                    // Quick Bookmarks + Nav Controls Row
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -361,17 +483,17 @@ fun InAppBrowserScreen(
                             )
                         }
                         IconButton(
-                            onClick = { navigateTo("https://duckduckgo.com") },
+                            onClick = { navigateTo("https://www.google.com") },
                             modifier = Modifier.size(32.dp)
                         ) {
-                            Icon(Icons.Rounded.Home, contentDescription = "Home", tint = SkyCyan, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.Home, contentDescription = "Google Home", tint = SkyCyan, modifier = Modifier.size(18.dp))
                         }
 
                         listOf(
+                            "Google" to "https://www.google.com",
                             "YouTube" to "https://m.youtube.com",
                             "TikTok" to "https://www.tiktok.com",
-                            "Facebook" to "https://m.facebook.com",
-                            "Search" to "https://duckduckgo.com"
+                            "Facebook" to "https://m.facebook.com"
                         ).forEach { (label, url) ->
                             FilterChip(
                                 selected = currentUrl.contains(Uri.parse(url).host.orEmpty(), true),
@@ -394,7 +516,6 @@ fun InAppBrowserScreen(
                 )
             }
 
-            // Ad-Free WebView
             AndroidView(
                 factory = { ctx ->
                     WebView(ctx).apply {
@@ -403,7 +524,6 @@ fun InAppBrowserScreen(
                         settings.apply {
                             javaScriptEnabled = true
                             domStorageEnabled = true
-                            databaseEnabled = true
                             mediaPlaybackRequiresUserGesture = false
                             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                             setSupportMultipleWindows(false)
@@ -429,7 +549,6 @@ fun InAppBrowserScreen(
                             ): Boolean {
                                 val target = request?.url?.toString() ?: return false
                                 if (!target.startsWith("http://", true) && !target.startsWith("https://", true)) {
-                                    // Block intent:// or external ad app-launch hijacks when shields are ON
                                     if (shieldsEnabled) {
                                         blockedCount++
                                         return true
@@ -475,6 +594,8 @@ fun InAppBrowserScreen(
                                 if (!url.isNullOrBlank() && url != currentUrl) {
                                     currentUrl = url
                                     urlInput = url
+                                    domVideoHeight = 0
+                                    domVideoDuration = 0
                                     detectedMedia.clear()
                                     synchronized(seenUrls) { seenUrls.clear() }
                                 }
@@ -510,7 +631,6 @@ fun InAppBrowserScreen(
             )
         }
 
-        // Floating "Download Media" Button
         FloatingActionButton(
             onClick = {
                 scanDomForVideos(webView, currentUrl)
@@ -554,19 +674,33 @@ fun InAppBrowserScreen(
                     .navigationBarsPadding(),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(
-                    text = "Detected Media on Page",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                )
-                Text(
-                    text = pageTitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = SkyCyan,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Detected Media (${detectedMedia.size})",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                        )
+                        Text(
+                            text = pageTitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = SkyCyan,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (isProbingMedia) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                            color = SkyCyan
+                        )
+                    }
+                }
 
-                // Always allow full-page extraction (great for YouTube / TikTok / Facebook!)
                 OutlinedButton(
                     onClick = {
                         showMediaSheet = false
@@ -590,10 +724,25 @@ fun InAppBrowserScreen(
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 280.dp),
+                            .heightIn(max = 320.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         itemsIndexed(detectedMedia) { idx, item ->
+                            val sizeLabel = if (item.contentLength > 0L) formatBytes(item.contentLength) else null
+                            val bwLabel = if (item.bitrateBps > 0) "${item.bitrateBps / 1000} kbps" else null
+                            val durLabel = if (item.durationSeconds > 0L) {
+                                val m = item.durationSeconds / 60
+                                val s = item.durationSeconds % 60
+                                String.format(Locale.US, "%d:%02d", m, s)
+                            } else null
+
+                            val detailLine = listOfNotNull(
+                                item.qualityLabel,
+                                sizeLabel,
+                                bwLabel,
+                                durLabel
+                            ).joinToString(" • ")
+
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
                                 color = Color(0xFF21304C),
@@ -607,11 +756,23 @@ fun InAppBrowserScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
                                         Text(
-                                            text = if (item.isHls) "HLS Stream (.m3u8) #${idx + 1}" else "Direct Video (.mp4) #${idx + 1}",
+                                            text = item.title.ifBlank { "Video #${idx + 1}" },
                                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = Color.White
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = detailLine,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = SkyCyan,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
                                             text = item.url,
@@ -648,6 +809,37 @@ fun InAppBrowserScreen(
     }
 }
 
+private fun parseHlsMasterVariants(parent: SniffedBrowserMedia, playlistText: String): List<SniffedBrowserMedia> {
+    val lines = playlistText.lines()
+    val variants = mutableListOf<SniffedBrowserMedia>()
+    for (i in lines.indices) {
+        val line = lines[i].trim()
+        if (line.startsWith("#EXT-X-STREAM-INF")) {
+            val h = Regex("""RESOLUTION=\d+x(\d+)""").find(line)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 720
+            val bw = Regex("""BANDWIDTH=(\d+)""").find(line)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+            val nextUrl = lines.drop(i + 1).firstOrNull { it.isNotBlank() && !it.startsWith("#") }?.trim()
+            if (!nextUrl.isNullOrBlank()) {
+                val absUrl = runCatching { URI(parent.url).resolve(nextUrl).toString() }.getOrDefault(nextUrl)
+                val tier = when {
+                    h >= 2160 -> "4K 2160p"
+                    h >= 1440 -> "2K 1440p"
+                    h >= 1080 -> "1080p Full HD"
+                    h >= 720 -> "720p HD"
+                    else -> "${h}p"
+                }
+                variants += parent.copy(
+                    url = absUrl,
+                    qualityLabel = "$tier • HLS",
+                    height = h,
+                    bitrateBps = bw,
+                    isProbed = true
+                )
+            }
+        }
+    }
+    return variants.ifEmpty { listOf(parent.copy(isProbed = true)) }
+}
+
 private fun buildDetailsFromSniffed(
     media: SniffedBrowserMedia,
     pageUrl: String,
@@ -655,7 +847,11 @@ private fun buildDetailsFromSniffed(
 ): VideoDownloadDetails {
     val host = runCatching { Uri.parse(pageUrl).host.orEmpty().removePrefix("www.") }.getOrDefault("Web")
     val platform = if (UniversalWebExtractor.isFacebookUrl(pageUrl)) MediaPlatform.FACEBOOK else MediaPlatform.WEB
-    val container = if (media.isHls) DownloadContainer.TS else DownloadContainer.MP4
+    val container = when {
+        media.isHls -> DownloadContainer.TS
+        media.formatExt == "webm" -> DownloadContainer.WEBM
+        else -> DownloadContainer.MP4
+    }
     val cleanTitle = pageTitle.trim().ifBlank { "$host Video" }
 
     val videoItem = VideoItem(
@@ -663,30 +859,30 @@ private fun buildDetailsFromSniffed(
         url = pageUrl,
         title = cleanTitle,
         author = host,
-        durationSeconds = 0L,
+        durationSeconds = media.durationSeconds,
         thumbnailUrl = null,
         platform = platform
     )
     val stream = StreamSource(
         url = media.url,
-        contentLength = -1L,
-        bitrate = 0,
-        resolutionLabel = if (media.isHls) "HLS" else "HD",
-        height = 720,
+        contentLength = media.contentLength,
+        bitrate = media.bitrateBps,
+        resolutionLabel = "${media.height}p",
+        height = media.height,
         fps = 30,
-        codec = if (media.isHls) "HLS" else "H.264",
-        formatSuffix = if (media.isHls) "m3u8" else "mp4",
+        codec = if (media.isHls) "HLS" else container.extension.uppercase(Locale.US),
+        formatSuffix = media.formatExt,
         headers = media.headers
     )
     val option = VideoDownloadOption(
         container = container,
-        qualityLabel = if (media.isHls) "HD • HLS Stream" else "HD • Direct MP4",
-        height = 720,
+        qualityLabel = media.qualityLabel,
+        height = media.height,
         fps = 30,
         isMuxedAlready = true,
         videoStream = stream,
         audioStream = null,
-        estimatedBytes = -1L
+        estimatedBytes = media.contentLength.coerceAtLeast(0L)
     )
     return VideoDownloadDetails(
         video = videoItem,

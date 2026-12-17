@@ -68,7 +68,7 @@ data class MainUiState(
     val activeDialog: ActiveDialog? = null,
     val activePlayerTask: DownloadTask? = null,
     val isBrowserOpen: Boolean = false,
-    val browserInitialUrl: String = "https://duckduckgo.com",
+    val browserInitialUrl: String = "https://www.google.com",
     val forceUpdate: ForceUpdateState = ForceUpdateState(),
     val pendingCrashReport: CrashReport? = null
 )
@@ -78,7 +78,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val settingsRepo = app.settingsRepository
     private val historyRepo = app.historyRepository
     private val downloadManager = app.downloadManager
-    private val httpClient = app.downloader.client
+    val httpClient = app.downloader.client
 
     val settings: StateFlow<AppSettings> = settingsRepo.settings
     val tasks: StateFlow<List<DownloadTask>> = downloadManager.tasks
@@ -303,7 +303,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val urlToOpen = if (candidate.startsWith("http://", true) || candidate.startsWith("https://", true)) {
             candidate
         } else {
-            "https://duckduckgo.com"
+            "https://www.google.com"
         }
         _uiState.update {
             it.copy(

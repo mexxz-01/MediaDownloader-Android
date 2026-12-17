@@ -73,6 +73,7 @@ class MainActivity : ComponentActivity() {
                     onOpenSettings = viewModel::openSettings,
                     onOpenAuth = viewModel::openAuthSetup,
                     onOpenBrowser = viewModel::openBrowser,
+                    browserHttpClient = viewModel.httpClient,
                     onCloseBrowser = viewModel::closeBrowser,
                     onBrowserDownloadDetected = viewModel::openSingleSetupFromBrowser,
                     onBrowserExtractPage = viewModel::extractFromBrowser,

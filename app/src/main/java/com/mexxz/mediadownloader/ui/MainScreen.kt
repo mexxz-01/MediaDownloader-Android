@@ -160,6 +160,7 @@ fun MainScreen(
     onOpenSettings: () -> Unit,
     onOpenAuth: () -> Unit,
     onOpenBrowser: (String?) -> Unit,
+    browserHttpClient: okhttp3.OkHttpClient,
     onCloseBrowser: () -> Unit,
     onBrowserDownloadDetected: (com.mexxz.mediadownloader.core.VideoDownloadDetails) -> Unit,
     onBrowserExtractPage: (String) -> Unit,
@@ -705,6 +706,7 @@ fun MainScreen(
         if (uiState.isBrowserOpen) {
             InAppBrowserScreen(
                 initialUrl = uiState.browserInitialUrl,
+                httpClient = browserHttpClient,
                 onClose = onCloseBrowser,
                 onDownloadDetected = onBrowserDownloadDetected,
                 onExtractPageUrl = onBrowserExtractPage
