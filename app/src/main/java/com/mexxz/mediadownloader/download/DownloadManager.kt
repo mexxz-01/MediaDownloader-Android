@@ -286,21 +286,41 @@ class DownloadManager(
             if (selectedOption.isMuxedAlready) {
                 val singleStream = selectedOption.videoStream ?: selectedOption.audioStream
                     ?: error("Stream URL missing.")
-                downloadStreamFast(
-                    stream = singleStream,
-                    destFile = outputTempFile
-                ) { downloaded, total, speedBps ->
-                    val frac = if (total > 0) (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 0.96f) else 0.5f
-                    val speedStr = if (speedBps > 0) "${formatBytes(speedBps)}/s • " else ""
-                    val sizeStr = if (total > 0) "${formatBytes(downloaded)} / ${formatBytes(total)}" else formatBytes(downloaded)
-                    updateTask(taskId) {
-                        it.copy(
-                            status = DownloadStatus.STARTED,
-                            progress = frac,
-                            downloadedBytes = downloaded,
-                            totalBytes = if (total > 0) total else it.totalBytes,
-                            statusDetail = "$speedStr$sizeStr"
-                        )
+                if (singleStream.formatSuffix == "m3u8" || singleStream.url.contains(".m3u8", ignoreCase = true)) {
+                    com.mexxz.mediadownloader.core.HlsDownloader.downloadHls(
+                        httpClient = httpClient,
+                        stream = singleStream,
+                        tempDir = tempDir,
+                        destFile = outputTempFile
+                    ) { downloaded, doneSegs, totalSegs ->
+                        val frac = if (totalSegs > 0) (doneSegs.toFloat() / totalSegs.toFloat()).coerceIn(0.02f, 0.96f) else 0.5f
+                        updateTask(taskId) {
+                            it.copy(
+                                status = DownloadStatus.STARTED,
+                                progress = frac,
+                                downloadedBytes = downloaded,
+                                totalBytes = downloaded,
+                                statusDetail = "HLS $doneSegs/$totalSegs • ${formatBytes(downloaded)}"
+                            )
+                        }
+                    }
+                } else {
+                    downloadStreamFast(
+                        stream = singleStream,
+                        destFile = outputTempFile
+                    ) { downloaded, total, speedBps ->
+                        val frac = if (total > 0) (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 0.96f) else 0.5f
+                        val speedStr = if (speedBps > 0) "${formatBytes(speedBps)}/s • " else ""
+                        val sizeStr = if (total > 0) "${formatBytes(downloaded)} / ${formatBytes(total)}" else formatBytes(downloaded)
+                        updateTask(taskId) {
+                            it.copy(
+                                status = DownloadStatus.STARTED,
+                                progress = frac,
+                                downloadedBytes = downloaded,
+                                totalBytes = if (total > 0) total else it.totalBytes,
+                                statusDetail = "$speedStr$sizeStr"
+                            )
+                        }
                     }
                 }
             } else {

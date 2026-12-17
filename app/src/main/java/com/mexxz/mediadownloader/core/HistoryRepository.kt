@@ -104,10 +104,14 @@ class HistoryRepository(context: Context) {
                     } ?: DownloadStatus.COMPLETED
                     val platform = MediaPlatform.entries.firstOrNull {
                         it.name == obj.optString("platform")
-                    } ?: if (obj.optString("videoUrl").contains("tiktok.com", ignoreCase = true)) {
-                        MediaPlatform.TIKTOK
-                    } else {
-                        MediaPlatform.YOUTUBE
+                    } ?: run {
+                        val u = obj.optString("videoUrl").lowercase()
+                        when {
+                            u.contains("tiktok.com") -> MediaPlatform.TIKTOK
+                            u.contains("facebook.com") || u.contains("fb.watch") -> MediaPlatform.FACEBOOK
+                            u.contains("youtube.com") || u.contains("youtu.be") -> MediaPlatform.YOUTUBE
+                            else -> MediaPlatform.WEB
+                        }
                     }
                     val video = VideoItem(
                         id = obj.optString("videoId"),

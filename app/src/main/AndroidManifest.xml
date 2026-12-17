@@ -48,7 +48,7 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.MediaDownloader"
-        android:usesCleartextTraffic="false">
+        android:usesCleartextTraffic="true">
 
         <activity
             android:name=".MainActivity"
@@ -82,6 +82,10 @@
                 <data android:scheme="https" android:host="m.tiktok.com" />
                 <data android:scheme="https" android:host="vm.tiktok.com" />
                 <data android:scheme="https" android:host="vt.tiktok.com" />
+                <data android:scheme="https" android:host="www.facebook.com" />
+                <data android:scheme="https" android:host="facebook.com" />
+                <data android:scheme="https" android:host="m.facebook.com" />
+                <data android:scheme="https" android:host="fb.watch" />
             </intent-filter>
         </activity>
 

@@ -193,6 +193,7 @@ fun MainScreen(
     onMetadataChange: (Boolean) -> Unit,
     onSaveYoutubeCookies: (String) -> Unit,
     onSaveTiktokCookies: (String) -> Unit,
+    onSaveFacebookCookies: (String) -> Unit,
     onCheckForUpdates: () -> Unit,
     onReportBug: () -> Unit,
     onSendCrashReport: () -> Unit,
@@ -274,7 +275,7 @@ fun MainScreen(
                                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
                                     Text(
-                                        text = "YT + TIKTOK • MEXXZ",
+                                        text = "ALL-IN-ONE • MEXXZ",
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontWeight = FontWeight.Bold,
                                             letterSpacing = 0.9.sp
@@ -407,7 +408,7 @@ fun MainScreen(
                             onValueChange = onQueryChange,
                             placeholder = {
                                 Text(
-                                    "Paste YouTube or TikTok URL, @handle, or search...",
+                                    "Paste YouTube, TikTok, Facebook, or any video URL...",
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
                                 )
                             },
@@ -741,9 +742,11 @@ fun MainScreen(
         ActiveDialog.AuthSetup -> AuthSetupDialog(
             youtubeCookies = settings.youtubeAuthCookies,
             tiktokCookies = settings.tiktokAuthCookies,
+            facebookCookies = settings.facebookAuthCookies,
             onDismiss = onDismissDialog,
             onSaveYoutubeCookies = onSaveYoutubeCookies,
-            onSaveTiktokCookies = onSaveTiktokCookies
+            onSaveTiktokCookies = onSaveTiktokCookies,
+            onSaveFacebookCookies = onSaveFacebookCookies
         )
         null -> Unit
     }
@@ -885,12 +888,12 @@ private fun EmptyDashboardCard(modifier: Modifier = Modifier) {
             ) {
                 StaticBrandIcon(size = 86.dp)
                 Text(
-                    text = "YouTube + TikTok Ready",
+                    text = "All-in-One Video Downloader",
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Paste any YouTube or TikTok link (even mixed together line-by-line), Shorts, playlists, @profiles, or search queries. Supports 4K/2K, HD No-Watermark, MP3/M4A/OPUS, Share sheet, and MX-style playback.",
+                    text = "Paste any YouTube, TikTok, Facebook, or direct/adult website video URL. Supports 4K/2K, HD No-Watermark, HLS (.m3u8), JS-rendered pages, Share sheet, and MX-style playback.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -898,10 +901,10 @@ private fun EmptyDashboardCard(modifier: Modifier = Modifier) {
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    InfoPill("YouTube 4K/2K")
+                    InfoPill("YouTube 4K")
                     InfoPill("TikTok No-WM")
-                    InfoPill("Built-in Player")
-                    InfoPill("16-Thread")
+                    InfoPill("FB & Any Web")
+                    InfoPill("HLS + 16-Thread")
                 }
             }
         }

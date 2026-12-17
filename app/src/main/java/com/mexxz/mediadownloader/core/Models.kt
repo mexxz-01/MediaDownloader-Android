@@ -14,13 +14,16 @@ enum class ThemeMode(val label: String) {
 
 enum class MediaPlatform(val label: String) {
     YOUTUBE("YouTube"),
-    TIKTOK("TikTok")
+    TIKTOK("TikTok"),
+    FACEBOOK("Facebook"),
+    WEB("Web")
 }
 
 enum class PlatformTarget(val label: String) {
     AUTO("Auto Detect"),
     YOUTUBE("YouTube"),
-    TIKTOK("TikTok")
+    TIKTOK("TikTok"),
+    WEB("FB / Any Site")
 }
 
 enum class DownloadContainer(
@@ -31,6 +34,7 @@ enum class DownloadContainer(
 ) {
     MP4("mp4", "video/mp4", false, "MP4 (Video)"),
     WEBM("webm", "video/webm", false, "WEBM (Video)"),
+    TS("ts", "video/mp2t", false, "TS / HLS (Video)"),
     MP3("mp3", "audio/mpeg", true, "MP3 (Audio)"),
     M4A("m4a", "audio/mp4", true, "M4A (Audio)"),
     OPUS("webm", "audio/webm", true, "WEBM / Opus (Audio)")
@@ -71,7 +75,11 @@ data class VideoItem(
     val formattedDuration: String
         get() {
             if (photoUrls.isNotEmpty() && durationSeconds <= 0) return "${photoUrls.size} Photos"
-            if (durationSeconds <= 0) return if (platform == MediaPlatform.TIKTOK) "Clip" else "Live"
+            if (durationSeconds <= 0) return when (platform) {
+                MediaPlatform.TIKTOK -> "Clip"
+                MediaPlatform.FACEBOOK, MediaPlatform.WEB -> "Video"
+                MediaPlatform.YOUTUBE -> "Live"
+            }
             val h = durationSeconds / 3600
             val m = (durationSeconds % 3600) / 60
             val s = durationSeconds % 60
@@ -182,10 +190,13 @@ data class AppSettings(
     val shouldInjectMetadata: Boolean = true,
     val shouldSkipExistingFiles: Boolean = false,
     val youtubeAuthCookies: String = "",
-    val tiktokAuthCookies: String = ""
+    val tiktokAuthCookies: String = "",
+    val facebookAuthCookies: String = ""
 ) {
     val hasAnyAuth: Boolean
-        get() = youtubeAuthCookies.isNotBlank() || tiktokAuthCookies.isNotBlank()
+        get() = youtubeAuthCookies.isNotBlank() ||
+            tiktokAuthCookies.isNotBlank() ||
+            facebookAuthCookies.isNotBlank()
 }
 
 object FileNameTemplate {

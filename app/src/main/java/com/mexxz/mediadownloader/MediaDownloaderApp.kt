@@ -8,6 +8,7 @@ import com.mexxz.mediadownloader.core.HistoryRepository
 import com.mexxz.mediadownloader.core.OkHttpNewPipeDownloader
 import com.mexxz.mediadownloader.core.SettingsRepository
 import com.mexxz.mediadownloader.core.TikTokExtractor
+import com.mexxz.mediadownloader.core.UniversalWebExtractor
 import com.mexxz.mediadownloader.download.DownloadManager
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.localization.Localization
@@ -33,10 +34,12 @@ class MediaDownloaderApp : Application() {
         historyRepository = HistoryRepository(this)
         downloader = OkHttpNewPipeDownloader(
             youtubeCookiesProvider = { settingsRepository.settings.value.youtubeAuthCookies },
-            tiktokCookiesProvider = { settingsRepository.settings.value.tiktokAuthCookies }
+            tiktokCookiesProvider = { settingsRepository.settings.value.tiktokAuthCookies },
+            facebookCookiesProvider = { settingsRepository.settings.value.facebookAuthCookies }
         )
         NewPipe.init(downloader, Localization.DEFAULT)
         TikTokExtractor.init(downloader)
+        UniversalWebExtractor.init(this, downloader)
 
         createNotificationChannels()
         downloadManager = DownloadManager(

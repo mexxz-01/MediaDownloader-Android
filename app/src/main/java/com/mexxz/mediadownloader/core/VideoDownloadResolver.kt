@@ -16,6 +16,9 @@ object VideoDownloadResolver {
             if (video.platform == MediaPlatform.TIKTOK || TikTokExtractor.isTikTokUrl(video.url)) {
                 return@withContext TikTokExtractor.fetchVideoDetails(video.url)
             }
+            if (video.platform == MediaPlatform.FACEBOOK || video.platform == MediaPlatform.WEB) {
+                return@withContext UniversalWebExtractor.fetchVideoDetails(video.url)
+            }
 
             val info = StreamInfo.getInfo(ServiceList.YouTube, video.url)
             val refreshedVideo = video.copy(

@@ -18,24 +18,6 @@ object QueryResolver {
 
     fun extractIncomingQuery(sharedText: String): String {
         val trimmed = sharedText.trim()
-        val ytUrl = Regex(
-            """https?://(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be)/\S+""",
-            RegexOption.IGNORE_CASE
-        )
-            .find(trimmed)
-            ?.value
-            ?.trimEnd(',', '.', ')', ']', '"', '\'')
-        if (!ytUrl.isNullOrBlank()) return ytUrl
-
-        val ttUrl = Regex(
-            """https?://(?:www\.|m\.|vm\.|vt\.)?tiktok\.com/\S+""",
-            RegexOption.IGNORE_CASE
-        )
-            .find(trimmed)
-            ?.value
-            ?.trimEnd(',', '.', ')', ']', '"', '\'')
-        if (!ttUrl.isNullOrBlank()) return ttUrl
-
         val anyUrl = Regex("""https?://\S+""", RegexOption.IGNORE_CASE)
             .find(trimmed)
             ?.value
@@ -52,7 +34,7 @@ object QueryResolver {
             .map { it.trim() }
             .filter { it.isNotEmpty() }
 
-        require(lines.isNotEmpty()) { "Enter a YouTube or TikTok link, @handle, or search query." }
+        require(lines.isNotEmpty()) { "Enter a YouTube, TikTok, Facebook, or any video URL." }
 
         if (lines.size == 1) {
             return@withContext resolveSingleQuery(lines.first(), target)
@@ -88,7 +70,7 @@ object QueryResolver {
             }
         }
 
-        // 1. Explicit TikTok URL always routes to TikTok
+        // 1. Explicit TikTok URL
         if (TikTokExtractor.isTikTokUrl(cleaned)) {
             val normalizedTt = normalizeUrl(cleaned)
             val profileUser = TikTokExtractor.extractUsername(normalizedTt)
@@ -103,7 +85,7 @@ object QueryResolver {
             )
         }
 
-        // 2. Explicit YouTube URL always routes to YouTube
+        // 2. Explicit YouTube URL
         val youtube = ServiceList.YouTube
         val normalizedYt = normalizeYoutubeUrl(cleaned)
         if (normalizedYt != null) {
@@ -121,7 +103,18 @@ object QueryResolver {
             }
         }
 
-        // 3. @handle or Search keywords follow selected PlatformTarget
+        // 3. Facebook or ANY other HTTP/HTTPS website URL (including adult & streaming sites)
+        if (looksLikeWebUrl(cleaned)) {
+            val normalizedWeb = normalizeUrl(cleaned)
+            val details = UniversalWebExtractor.fetchVideoDetails(normalizedWeb)
+            return QueryResult(
+                kind = QueryResultKind.VIDEO,
+                title = details.video.title,
+                videos = listOf(details.video)
+            )
+        }
+
+        // 4. @handle or Search keywords follow selected PlatformTarget
         if (cleaned.startsWith("@") && !cleaned.contains(" ")) {
             return if (target == PlatformTarget.TIKTOK) {
                 TikTokExtractor.fetchProfileVideos(cleaned)
@@ -135,6 +128,11 @@ object QueryResolver {
         } else {
             resolveYouTubeSearch(cleaned)
         }
+    }
+
+    private fun looksLikeWebUrl(input: String): Boolean {
+        if (input.startsWith("http://", true) || input.startsWith("https://", true)) return true
+        return Regex("""^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(/.*)?$""").matches(input) && !input.contains(" ")
     }
 
     private fun normalizeUrl(input: String): String {

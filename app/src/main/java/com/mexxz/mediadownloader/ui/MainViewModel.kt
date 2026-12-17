@@ -243,7 +243,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun submitQuery(overrideQuery: String? = null) {
         val raw = (overrideQuery ?: _uiState.value.query).trim()
         if (raw.isEmpty()) {
-            _uiState.update { it.copy(errorMessage = "Paste a YouTube or TikTok link, or enter a search query.") }
+            _uiState.update { it.copy(errorMessage = "Paste a YouTube, TikTok, Facebook, or any video URL.") }
             return
         }
         if (overrideQuery != null) {
@@ -488,6 +488,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 activeDialog = null,
                 statusBanner = if (cookies.isBlank()) "TikTok cookies cleared" else "TikTok cookies saved"
+            )
+        }
+    }
+
+    fun saveFacebookCookies(cookies: String) {
+        settingsRepo.update { it.copy(facebookAuthCookies = cookies.trim()) }
+        _uiState.update {
+            it.copy(
+                activeDialog = null,
+                statusBanner = if (cookies.isBlank()) "Facebook cookies cleared" else "Facebook cookies saved"
             )
         }
     }

@@ -7,10 +7,10 @@
 
 <img src="docs/icon.png" alt="MediaDownloader App Icon" width="112" />
 
-# MediaDownloader — YouTube + TikTok (Android 13+ Edition)
+# MediaDownloader — YouTube + TikTok + Facebook + Any Website (Android 13+)
 
-**All-in-one ultra-fast parallel YouTube (4K/2K, playlists, channels, audio) & TikTok (HD No-Watermark, photo carousels, profiles, MP3) downloader for Android 13+ (API 33+)**  
-*16-thread chunk downloader, 100% Liquid Glass theme, Built-in MX-Style Player, and direct `0/Download/mediadownloader` storage.*
+**All-in-one ultra-fast parallel video downloader for YouTube (4K/2K), TikTok (HD No-Watermark), Facebook, and any website (including HLS `.m3u8` & JS-rendered video sites) for Android 13+ (API 33+)**  
+*16-thread chunk downloader, WebView media sniffer, HLS `.m3u8` engine, 100% Liquid Glass theme, Built-in MX-Style Player, and direct `0/Download/mediadownloader` storage.*
 
 <p>
   <img src="https://img.shields.io/badge/Version-1.0.0-38BDF8?style=for-the-badge" alt="Version 1.0.0" />
@@ -30,8 +30,8 @@
 
 | Feature | Details |
 | :--- | :--- |
-| 🔀 **Unified YouTube + TikTok Engine** | Automatically detects YouTube (`youtube.com`, `youtu.be`, Shorts, playlists, channels) and TikTok (`tiktok.com`, `vm.tiktok.com`, `vt.tiktok.com`, `@profiles`, photo carousels) — even mixed together in one batch! |
-| ⚡ **16-Thread Parallel Speed** | **16 concurrent HTTP Range chunk threads per stream** + simultaneous Video/Audio downloads with tuned HTTP/2 `OkHttp` connection pool |
+| 🔀 **Universal Site Engine** | Supports **YouTube** (`youtube.com`, `youtu.be`), **TikTok** (`tiktok.com`, `vt.tiktok.com`, `vm.tiktok.com`), **Facebook** (`facebook.com`, `fb.watch`, Reels), and **any video website** (HTML5, OpenGraph, JS-rendered players & adult/streaming sites via WebView sniffer) |
+| 📡 **HLS (`.m3u8`) + 16-Thread Engine** | Multi-threaded `.m3u8` HLS segment downloader (with AES-128 & `#EXT-X-MAP` support) alongside 16-thread HTTP Byte-Range parallel downloads |
 | 🎬 **YouTube 4K/2K + TikTok HD No-Watermark** | Full support for YouTube `2160p60`/`1440p60`/`1080p60` (`MP4`/`WEBM`/`M4A`/`OPUS`) and TikTok `1080p HD No Watermark`, `MP3`, & multi-slide Photo Carousels |
 | 🧊 **100% Pure Liquid Glass UI** | Selectable **System**, **Dark**, **Light**, and **Liquid Glass** (native Android 13+ GPU `RenderEffect` refraction) themes |
 | 🎞️ **Built-in MX-Style Video Player** | Fullscreen Media3 ExoPlayer with swipe brightness/volume gestures, double-tap ±10s seek, playback speed (`0.5x–2.0x`), Fit/Zoom/Stretch modes & lock controls |
@@ -49,7 +49,7 @@
 ```
 
 The signed APK is generated at:
-`app/build/outputs/apk/release/MediaDownloader-v1.0.0-By-Mexxz.apk`
+`app/build/outputs/apk/release/MediaDownloader-v1.1.0-By-Mexxz.apk`
 
 ---
 
