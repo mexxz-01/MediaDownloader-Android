@@ -49,7 +49,7 @@
 ```
 
 The signed APK is generated at:
-`app/build/outputs/apk/release/MediaDownloader-v1.3.0-By-Mexxz.apk`
+`app/build/outputs/apk/release/MediaDownloader-v1.4.0-By-Mexxz.apk`
 
 ---
 

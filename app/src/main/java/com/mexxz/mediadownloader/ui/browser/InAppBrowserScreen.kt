@@ -43,12 +43,15 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -65,7 +68,9 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -73,9 +78,11 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
@@ -100,6 +107,7 @@ import com.mexxz.mediadownloader.ui.theme.CrimsonAccent
 import com.mexxz.mediadownloader.ui.theme.SkyCyan
 import com.mexxz.mediadownloader.ui.theme.SuccessGreen
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -108,6 +116,7 @@ import org.json.JSONTokener
 import java.net.URI
 import java.net.URLEncoder
 import java.util.Locale
+import java.util.UUID
 
 data class SniffedBrowserMedia(
     val url: String,
@@ -123,6 +132,24 @@ data class SniffedBrowserMedia(
     val isProbed: Boolean = false
 )
 
+class BrowserTabState(
+    val id: String = UUID.randomUUID().toString(),
+    initialUrl: String = "https://www.google.com"
+) {
+    var webView: WebView? by mutableStateOf(null)
+    var currentUrl: String by mutableStateOf(initialUrl)
+    var urlInput: String by mutableStateOf(initialUrl)
+    var pageTitle: String by mutableStateOf("New Tab")
+    var domVideoHeight: Int by mutableIntStateOf(0)
+    var domVideoDuration: Int by mutableIntStateOf(0)
+    var loadProgress: Int by mutableIntStateOf(0)
+    var isLoading: Boolean by mutableStateOf(false)
+    var canGoBack: Boolean by mutableStateOf(false)
+    var canGoForward: Boolean by mutableStateOf(false)
+    val detectedMedia: SnapshotStateList<SniffedBrowserMedia> = mutableStateListOf()
+    val seenUrls: HashSet<String> = HashSet()
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -134,23 +161,55 @@ fun InAppBrowserScreen(
     onExtractPageUrl: (String) -> Unit
 ) {
     val focusManager = LocalFocusManager.current
-    var webView by remember { mutableStateOf<WebView?>(null) }
-    var currentUrl by remember { mutableStateOf(initialUrl) }
-    var urlInput by remember { mutableStateOf(initialUrl) }
-    var pageTitle by remember { mutableStateOf("Google") }
-    var domVideoHeight by remember { mutableIntStateOf(0) }
-    var domVideoDuration by remember { mutableIntStateOf(0) }
-    var loadProgress by remember { mutableIntStateOf(0) }
-    var isLoading by remember { mutableStateOf(false) }
-    var canGoBack by remember { mutableStateOf(false) }
-    var canGoForward by remember { mutableStateOf(false) }
+    val tabs = remember { mutableStateListOf(BrowserTabState(initialUrl = initialUrl)) }
+    var activeTabId by remember { mutableStateOf(tabs.first().id) }
+    val activeTab = tabs.firstOrNull { it.id == activeTabId } ?: tabs.first()
+
     var shieldsEnabled by remember { mutableStateOf(true) }
     var blockedCount by remember { mutableIntStateOf(0) }
     var showMediaSheet by remember { mutableStateOf(false) }
+    var showTabsSheet by remember { mutableStateOf(false) }
     var isProbingMedia by remember { mutableStateOf(false) }
 
-    val detectedMedia = remember { mutableStateListOf<SniffedBrowserMedia>() }
-    val seenUrls = remember { HashSet<String>() }
+    // Google live search suggestions state
+    var isAddressFocused by remember { mutableStateOf(false) }
+    val suggestions = remember { mutableStateListOf<String>() }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            tabs.forEach { tab ->
+                runCatching {
+                    tab.webView?.stopLoading()
+                    tab.webView?.destroy()
+                }
+            }
+        }
+    }
+
+    fun openNewTab(url: String = "https://www.google.com") {
+        val newTab = BrowserTabState(initialUrl = url)
+        tabs.add(newTab)
+        activeTabId = newTab.id
+        showTabsSheet = false
+    }
+
+    fun closeTab(tabId: String) {
+        val idx = tabs.indexOfFirst { it.id == tabId }
+        if (idx < 0) return
+        val removing = tabs[idx]
+        runCatching {
+            removing.webView?.stopLoading()
+            removing.webView?.destroy()
+        }
+        tabs.removeAt(idx)
+        if (tabs.isEmpty()) {
+            val fresh = BrowserTabState(initialUrl = "https://www.google.com")
+            tabs.add(fresh)
+            activeTabId = fresh.id
+        } else if (activeTabId == tabId) {
+            activeTabId = tabs[idx.coerceAtMost(tabs.lastIndex)].id
+        }
+    }
 
     fun inferQualityFromUrl(url: String): Pair<Int, String?> {
         val lower = url.lowercase(Locale.US)
@@ -165,7 +224,7 @@ fun InAppBrowserScreen(
         }
     }
 
-    fun registerMediaCandidate(rawUrl: String, headers: Map<String, String>) {
+    fun registerMediaCandidate(tab: BrowserTabState, rawUrl: String, headers: Map<String, String>) {
         val clean = rawUrl.trim()
         if (!clean.startsWith("http", ignoreCase = true)) return
         val lower = clean.lowercase(Locale.US)
@@ -181,31 +240,31 @@ fun InAppBrowserScreen(
             lower.contains(".m4v") ||
             lower.contains("mime_type=video") ||
             lower.contains("videoplayback")
-        if (isMedia && synchronized(seenUrls) { seenUrls.add(clean) }) {
+        if (isMedia && synchronized(tab.seenUrls) { tab.seenUrls.add(clean) }) {
             val isHls = lower.contains(".m3u8")
             val isWebm = lower.substringBefore('?').endsWith(".webm")
             val (urlH, urlLabel) = inferQualityFromUrl(clean)
-            val bestH = if (urlH > 0) urlH else if (domVideoHeight > 0) domVideoHeight else 720
+            val bestH = if (urlH > 0) urlH else if (tab.domVideoHeight > 0) tab.domVideoHeight else 720
             val fmt = if (isHls) "HLS" else if (isWebm) "WEBM" else "MP4"
             val qLabel = urlLabel ?: if (bestH > 0) "${bestH}p • $fmt" else fmt
 
-            detectedMedia.add(
+            tab.detectedMedia.add(
                 0,
                 SniffedBrowserMedia(
                     url = clean,
-                    title = pageTitle.ifBlank { "Browser Video" },
+                    title = tab.pageTitle.ifBlank { "Browser Video" },
                     headers = headers,
                     isHls = isHls,
                     qualityLabel = qLabel,
                     height = bestH,
-                    durationSeconds = domVideoDuration.toLong(),
+                    durationSeconds = tab.domVideoDuration.toLong(),
                     formatExt = if (isHls) "m3u8" else if (isWebm) "webm" else "mp4"
                 )
             )
         }
     }
 
-    fun scanDomForVideos(view: WebView?, pageUrl: String) {
+    fun scanDomForVideos(tab: BrowserTabState, view: WebView?, pageUrl: String) {
         val js = """
             (function() {
                 var urls = [];
@@ -227,11 +286,11 @@ fun InAppBrowserScreen(
                 } else raw.orEmpty()
                 val obj = org.json.JSONObject(unquoted)
                 val t = obj.optString("title")
-                if (t.isNotBlank()) pageTitle = t
+                if (t.isNotBlank()) tab.pageTitle = t
                 val h = obj.optInt("height", 0)
-                if (h > 0) domVideoHeight = h
+                if (h > 0) tab.domVideoHeight = h
                 val d = obj.optInt("duration", 0)
-                if (d > 0) domVideoDuration = d
+                if (d > 0) tab.domVideoDuration = d
 
                 val arr = obj.optJSONArray("urls") ?: JSONArray()
                 val ck = runCatching { CookieManager.getInstance().getCookie(pageUrl) }.getOrNull().orEmpty()
@@ -242,16 +301,49 @@ fun InAppBrowserScreen(
                 }
                 for (i in 0 until arr.length()) {
                     val u = arr.optString(i)
-                    if (u.startsWith("http")) registerMediaCandidate(u, hdrs)
+                    if (u.startsWith("http")) registerMediaCandidate(tab, u, hdrs)
                 }
             }
         }
     }
 
-    // Probe unprobed media entries when the bottom sheet opens to show exact resolution, bitrate & file size
-    LaunchedEffect(showMediaSheet, detectedMedia.size) {
+    // Live Google Search Suggestions while typing in address bar
+    LaunchedEffect(activeTab.urlInput, isAddressFocused) {
+        val text = activeTab.urlInput.trim()
+        if (!isAddressFocused || text.length < 2 || text.startsWith("http://", true) || text.startsWith("https://", true)) {
+            suggestions.clear()
+            return@LaunchedEffect
+        }
+        delay(220L)
+        val fetched = withContext(Dispatchers.IO) {
+            runCatching {
+                val encoded = URLEncoder.encode(text, "UTF-8")
+                val req = Request.Builder()
+                    .url("https://suggestqueries.google.com/complete/search?client=firefox&q=$encoded")
+                    .header("User-Agent", OkHttpNewPipeDownloader.USER_AGENT)
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use emptyList()
+                    val body = resp.body?.string().orEmpty()
+                    val arr = JSONArray(body)
+                    val items = arr.optJSONArray(1) ?: return@use emptyList()
+                    buildList {
+                        for (i in 0 until minOf(items.length(), 6)) {
+                            val s = items.optString(i)
+                            if (s.isNotBlank()) add(s)
+                        }
+                    }
+                }
+            }.getOrDefault(emptyList())
+        }
+        suggestions.clear()
+        suggestions.addAll(fetched)
+    }
+
+    // Probe unprobed media entries when the bottom sheet opens
+    LaunchedEffect(showMediaSheet, activeTab.id, activeTab.detectedMedia.size) {
         if (!showMediaSheet) return@LaunchedEffect
-        val pending = detectedMedia.filter { !it.isProbed }
+        val pending = activeTab.detectedMedia.filter { !it.isProbed }
         if (pending.isEmpty()) return@LaunchedEffect
 
         isProbingMedia = true
@@ -267,21 +359,21 @@ fun InAppBrowserScreen(
                             if (text.contains("#EXT-X-STREAM-INF")) {
                                 val variants = parseHlsMasterVariants(item, text)
                                 withContext(Dispatchers.Main) {
-                                    val idx = detectedMedia.indexOfFirst { it.url == item.url }
-                                    if (idx >= 0) detectedMedia.removeAt(idx)
+                                    val idx = activeTab.detectedMedia.indexOfFirst { it.url == item.url }
+                                    if (idx >= 0) activeTab.detectedMedia.removeAt(idx)
                                     variants.forEach { v ->
-                                        if (synchronized(seenUrls) { seenUrls.add(v.url) }) {
-                                            detectedMedia.add(v)
+                                        if (synchronized(activeTab.seenUrls) { activeTab.seenUrls.add(v.url) }) {
+                                            activeTab.detectedMedia.add(v)
                                         }
                                     }
-                                    detectedMedia.sortByDescending { it.height }
+                                    activeTab.detectedMedia.sortByDescending { it.height }
                                 }
                             } else {
                                 val segCount = text.lines().count { it.isNotBlank() && !it.startsWith("#") }
                                 withContext(Dispatchers.Main) {
-                                    val idx = detectedMedia.indexOfFirst { it.url == item.url }
+                                    val idx = activeTab.detectedMedia.indexOfFirst { it.url == item.url }
                                     if (idx >= 0) {
-                                        detectedMedia[idx] = item.copy(
+                                        activeTab.detectedMedia[idx] = item.copy(
                                             qualityLabel = "${item.height}p • HLS ($segCount segments)",
                                             isProbed = true
                                         )
@@ -302,9 +394,9 @@ fun InAppBrowserScreen(
                                 ?.toLongOrNull()
                             val len = rangeLen ?: resp.header("Content-Length")?.toLongOrNull() ?: -1L
                             withContext(Dispatchers.Main) {
-                                val idx = detectedMedia.indexOfFirst { it.url == item.url }
+                                val idx = activeTab.detectedMedia.indexOfFirst { it.url == item.url }
                                 if (idx >= 0) {
-                                    detectedMedia[idx] = item.copy(
+                                    activeTab.detectedMedia[idx] = item.copy(
                                         contentLength = len,
                                         isProbed = true
                                     )
@@ -314,8 +406,8 @@ fun InAppBrowserScreen(
                     }
                 }.onFailure {
                     withContext(Dispatchers.Main) {
-                        val idx = detectedMedia.indexOfFirst { it.url == item.url }
-                        if (idx >= 0) detectedMedia[idx] = item.copy(isProbed = true)
+                        val idx = activeTab.detectedMedia.indexOfFirst { it.url == item.url }
+                        if (idx >= 0) activeTab.detectedMedia[idx] = item.copy(isProbed = true)
                     }
                 }
             }
@@ -325,6 +417,7 @@ fun InAppBrowserScreen(
 
     fun navigateTo(rawInput: String) {
         focusManager.clearFocus()
+        suggestions.clear()
         val trimmed = rawInput.trim()
         if (trimmed.isEmpty()) return
         val dest = when {
@@ -333,13 +426,15 @@ fun InAppBrowserScreen(
                 "https://$trimmed"
             else -> "https://www.google.com/search?q=${URLEncoder.encode(trimmed, "UTF-8")}"
         }
-        webView?.loadUrl(dest)
+        activeTab.webView?.loadUrl(dest)
     }
 
     BackHandler {
-        val wv = webView
+        val wv = activeTab.webView
         if (wv != null && wv.canGoBack()) {
             wv.goBack()
+        } else if (tabs.size > 1) {
+            closeTab(activeTab.id)
         } else {
             onClose()
         }
@@ -367,10 +462,11 @@ fun InAppBrowserScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        IconButton(onClick = onClose, modifier = Modifier.size(36.dp)) {
+                        IconButton(onClick = onClose, modifier = Modifier.size(34.dp)) {
                             Icon(Icons.Rounded.Close, contentDescription = "Close Browser", tint = Color.White)
                         }
 
+                        // Address Bar Pill
                         Surface(
                             shape = RoundedCornerShape(50),
                             color = Color(0xFF1E2B45),
@@ -393,8 +489,8 @@ fun InAppBrowserScreen(
                                     modifier = Modifier.size(14.dp)
                                 )
                                 BasicTextField(
-                                    value = urlInput,
-                                    onValueChange = { urlInput = it },
+                                    value = activeTab.urlInput,
+                                    onValueChange = { activeTab.urlInput = it },
                                     singleLine = true,
                                     textStyle = TextStyle(
                                         color = Color.White,
@@ -403,12 +499,44 @@ fun InAppBrowserScreen(
                                     ),
                                     cursorBrush = SolidColor(SkyCyan),
                                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                                    keyboardActions = KeyboardActions(onGo = { navigateTo(urlInput) }),
-                                    modifier = Modifier.weight(1f)
+                                    keyboardActions = KeyboardActions(onGo = { navigateTo(activeTab.urlInput) }),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .onFocusChanged { isAddressFocused = it.isFocused }
+                                )
+                                if (isAddressFocused && activeTab.urlInput.isNotEmpty()) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Clear,
+                                        contentDescription = "Clear",
+                                        tint = Color(0xFF94A3B8),
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .clickable { activeTab.urlInput = "" }
+                                    )
+                                }
+                            }
+                        }
+
+                        // Tab Switcher Counter Pill (Brave/Chrome style)
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = Color(0xFF1E2B45),
+                            border = BorderStroke(1.5.dp, SkyCyan),
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { showTabsSheet = true }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "${tabs.size}",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = Color.White
                                 )
                             }
                         }
 
+                        // AdBlock Shield Pill
                         Surface(
                             shape = RoundedCornerShape(50),
                             color = if (shieldsEnabled) CrimsonAccent.copy(alpha = 0.22f) else Color(0xFF23304A),
@@ -421,7 +549,7 @@ fun InAppBrowserScreen(
                                 .clickable { shieldsEnabled = !shieldsEnabled }
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
@@ -429,7 +557,7 @@ fun InAppBrowserScreen(
                                     imageVector = Icons.Rounded.Shield,
                                     contentDescription = "AdBlock Shield",
                                     tint = if (shieldsEnabled) CrimsonAccent else Color.Gray,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(15.dp)
                                 )
                                 Text(
                                     text = if (shieldsEnabled) "$blockedCount" else "OFF",
@@ -440,6 +568,50 @@ fun InAppBrowserScreen(
                         }
                     }
 
+                    // Live Google Search Suggestions Dropdown
+                    if (isAddressFocused && suggestions.isNotEmpty()) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = Color(0xFF1A263D),
+                            border = BorderStroke(1.dp, SkyCyan.copy(alpha = 0.35f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column {
+                                suggestions.forEachIndexed { idx, s ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                activeTab.urlInput = s
+                                                navigateTo(s)
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Search,
+                                            contentDescription = null,
+                                            tint = SkyCyan,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = s,
+                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    if (idx < suggestions.lastIndex) {
+                                        HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Nav Controls + Quick Bookmarks + New Tab (+)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -448,35 +620,35 @@ fun InAppBrowserScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         IconButton(
-                            onClick = { webView?.goBack() },
-                            enabled = canGoBack,
+                            onClick = { activeTab.webView?.goBack() },
+                            enabled = activeTab.canGoBack,
                             modifier = Modifier.size(32.dp)
                         ) {
                             Icon(
                                 Icons.AutoMirrored.Rounded.ArrowBack,
                                 contentDescription = "Back",
-                                tint = if (canGoBack) Color.White else Color.Gray,
+                                tint = if (activeTab.canGoBack) Color.White else Color.Gray,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
                         IconButton(
-                            onClick = { webView?.goForward() },
-                            enabled = canGoForward,
+                            onClick = { activeTab.webView?.goForward() },
+                            enabled = activeTab.canGoForward,
                             modifier = Modifier.size(32.dp)
                         ) {
                             Icon(
                                 Icons.AutoMirrored.Rounded.ArrowForward,
                                 contentDescription = "Forward",
-                                tint = if (canGoForward) Color.White else Color.Gray,
+                                tint = if (activeTab.canGoForward) Color.White else Color.Gray,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
                         IconButton(
-                            onClick = { if (isLoading) webView?.stopLoading() else webView?.reload() },
+                            onClick = { if (activeTab.isLoading) activeTab.webView?.stopLoading() else activeTab.webView?.reload() },
                             modifier = Modifier.size(32.dp)
                         ) {
                             Icon(
-                                if (isLoading) Icons.Rounded.Close else Icons.Rounded.Refresh,
+                                if (activeTab.isLoading) Icons.Rounded.Close else Icons.Rounded.Refresh,
                                 contentDescription = "Reload",
                                 tint = Color.White,
                                 modifier = Modifier.size(18.dp)
@@ -488,6 +660,12 @@ fun InAppBrowserScreen(
                         ) {
                             Icon(Icons.Rounded.Home, contentDescription = "Google Home", tint = SkyCyan, modifier = Modifier.size(18.dp))
                         }
+                        IconButton(
+                            onClick = { openNewTab() },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = "New Tab", tint = CrimsonAccent, modifier = Modifier.size(20.dp))
+                        }
 
                         listOf(
                             "Google" to "https://www.google.com",
@@ -496,7 +674,7 @@ fun InAppBrowserScreen(
                             "Facebook" to "https://m.facebook.com"
                         ).forEach { (label, url) ->
                             FilterChip(
-                                selected = currentUrl.contains(Uri.parse(url).host.orEmpty(), true),
+                                selected = activeTab.currentUrl.contains(Uri.parse(url).host.orEmpty(), true),
                                 onClick = { navigateTo(url) },
                                 label = { Text(label, fontSize = 11.sp) }
                             )
@@ -505,9 +683,9 @@ fun InAppBrowserScreen(
                 }
             }
 
-            if (isLoading && loadProgress in 1..99) {
+            if (activeTab.isLoading && activeTab.loadProgress in 1..99) {
                 LinearProgressIndicator(
-                    progress = { loadProgress / 100f },
+                    progress = { activeTab.loadProgress / 100f },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(3.dp),
@@ -516,127 +694,139 @@ fun InAppBrowserScreen(
                 )
             }
 
-            AndroidView(
-                factory = { ctx ->
-                    WebView(ctx).apply {
-                        CookieManager.getInstance().setAcceptCookie(true)
-                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                        settings.apply {
-                            javaScriptEnabled = true
-                            domStorageEnabled = true
-                            mediaPlaybackRequiresUserGesture = false
-                            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                            setSupportMultipleWindows(false)
-                            javaScriptCanOpenWindowsAutomatically = false
-                            userAgentString = OkHttpNewPipeDownloader.MOBILE_USER_AGENT
-                        }
-
-                        webChromeClient = object : WebChromeClient() {
-                            override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                                loadProgress = newProgress
-                                isLoading = newProgress < 100
-                            }
-
-                            override fun onReceivedTitle(view: WebView?, title: String?) {
-                                if (!title.isNullOrBlank()) pageTitle = title
-                            }
-                        }
-
-                        webViewClient = object : WebViewClient() {
-                            override fun shouldOverrideUrlLoading(
-                                view: WebView?,
-                                request: WebResourceRequest?
-                            ): Boolean {
-                                val target = request?.url?.toString() ?: return false
-                                if (!target.startsWith("http://", true) && !target.startsWith("https://", true)) {
-                                    if (shieldsEnabled) {
-                                        blockedCount++
-                                        return true
-                                    }
-                                }
-                                if (shieldsEnabled) {
-                                    val pageHost = runCatching { Uri.parse(currentUrl).host }.getOrNull()
-                                    if (AdBlockEngine.isAdRequest(target, pageHost)) {
-                                        blockedCount++
-                                        return true
-                                    }
-                                }
-                                return false
-                            }
-
-                            override fun shouldInterceptRequest(
-                                view: WebView?,
-                                request: WebResourceRequest?
-                            ): WebResourceResponse? {
-                                val reqUrl = request?.url?.toString() ?: return null
-                                val pageHost = runCatching { Uri.parse(currentUrl).host }.getOrNull()
-
-                                if (shieldsEnabled && AdBlockEngine.isAdRequest(reqUrl, pageHost)) {
-                                    blockedCount++
-                                    return AdBlockEngine.emptyResponse()
-                                }
-
-                                val hdrs = buildMap {
-                                    put("User-Agent", OkHttpNewPipeDownloader.MOBILE_USER_AGENT)
-                                    put("Referer", currentUrl)
-                                    request.requestHeaders?.forEach { (k, v) ->
-                                        if (!k.equals("User-Agent", true)) put(k, v)
-                                    }
-                                    val ck = runCatching { CookieManager.getInstance().getCookie(reqUrl) }.getOrNull()
-                                    if (!ck.isNullOrBlank()) put("Cookie", ck)
-                                }
-                                registerMediaCandidate(reqUrl, hdrs)
-                                return super.shouldInterceptRequest(view, request)
-                            }
-
-                            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                                super.onPageStarted(view, url, favicon)
-                                if (!url.isNullOrBlank() && url != currentUrl) {
-                                    currentUrl = url
-                                    urlInput = url
-                                    domVideoHeight = 0
-                                    domVideoDuration = 0
-                                    detectedMedia.clear()
-                                    synchronized(seenUrls) { seenUrls.clear() }
-                                }
-                                canGoBack = view?.canGoBack() == true
-                                canGoForward = view?.canGoForward() == true
-                                if (shieldsEnabled) {
-                                    view?.evaluateJavascript(AdBlockEngine.cosmeticShieldJs, null)
-                                }
-                            }
-
-                            override fun onPageFinished(view: WebView?, url: String?) {
-                                super.onPageFinished(view, url)
-                                canGoBack = view?.canGoBack() == true
-                                canGoForward = view?.canGoForward() == true
-                                if (!url.isNullOrBlank()) {
-                                    currentUrl = url
-                                    urlInput = url
-                                }
-                                if (shieldsEnabled) {
-                                    view?.evaluateJavascript(AdBlockEngine.cosmeticShieldJs, null)
-                                }
-                                scanDomForVideos(view, currentUrl)
-                            }
-                        }
-
-                        loadUrl(initialUrl)
-                        webView = this
-                    }
-                },
+            // Multi-Tab WebView Host (renders all open tabs, keeping inactive tabs alive)
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-            )
+            ) {
+                tabs.forEach { tab ->
+                    val isVisible = tab.id == activeTab.id
+                    Box(
+                        modifier = if (isVisible) Modifier.fillMaxSize() else Modifier.size(0.dp)
+                    ) {
+                        AndroidView(
+                            factory = { ctx ->
+                                WebView(ctx).apply {
+                                    CookieManager.getInstance().setAcceptCookie(true)
+                                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                                    settings.apply {
+                                        javaScriptEnabled = true
+                                        domStorageEnabled = true
+                                        mediaPlaybackRequiresUserGesture = false
+                                        mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                                        setSupportMultipleWindows(false)
+                                        javaScriptCanOpenWindowsAutomatically = false
+                                        userAgentString = OkHttpNewPipeDownloader.MOBILE_USER_AGENT
+                                    }
+
+                                    webChromeClient = object : WebChromeClient() {
+                                        override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                            tab.loadProgress = newProgress
+                                            tab.isLoading = newProgress < 100
+                                        }
+
+                                        override fun onReceivedTitle(view: WebView?, title: String?) {
+                                            if (!title.isNullOrBlank()) tab.pageTitle = title
+                                        }
+                                    }
+
+                                    webViewClient = object : WebViewClient() {
+                                        override fun shouldOverrideUrlLoading(
+                                            view: WebView?,
+                                            request: WebResourceRequest?
+                                        ): Boolean {
+                                            val target = request?.url?.toString() ?: return false
+                                            if (!target.startsWith("http://", true) && !target.startsWith("https://", true)) {
+                                                if (shieldsEnabled) {
+                                                    blockedCount++
+                                                    return true
+                                                }
+                                            }
+                                            if (shieldsEnabled) {
+                                                val pageHost = runCatching { Uri.parse(tab.currentUrl).host }.getOrNull()
+                                                if (AdBlockEngine.isAdRequest(target, pageHost)) {
+                                                    blockedCount++
+                                                    return true
+                                                }
+                                            }
+                                            return false
+                                        }
+
+                                        override fun shouldInterceptRequest(
+                                            view: WebView?,
+                                            request: WebResourceRequest?
+                                        ): WebResourceResponse? {
+                                            val reqUrl = request?.url?.toString() ?: return null
+                                            val pageHost = runCatching { Uri.parse(tab.currentUrl).host }.getOrNull()
+
+                                            if (shieldsEnabled && AdBlockEngine.isAdRequest(reqUrl, pageHost)) {
+                                                blockedCount++
+                                                return AdBlockEngine.emptyResponse()
+                                            }
+
+                                            val hdrs = buildMap {
+                                                put("User-Agent", OkHttpNewPipeDownloader.MOBILE_USER_AGENT)
+                                                put("Referer", tab.currentUrl)
+                                                request.requestHeaders?.forEach { (k, v) ->
+                                                    if (!k.equals("User-Agent", true)) put(k, v)
+                                                }
+                                                val ck = runCatching { CookieManager.getInstance().getCookie(reqUrl) }.getOrNull()
+                                                if (!ck.isNullOrBlank()) put("Cookie", ck)
+                                            }
+                                            registerMediaCandidate(tab, reqUrl, hdrs)
+                                            return super.shouldInterceptRequest(view, request)
+                                        }
+
+                                        override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                            super.onPageStarted(view, url, favicon)
+                                            if (!url.isNullOrBlank() && url != tab.currentUrl) {
+                                                tab.currentUrl = url
+                                                tab.urlInput = url
+                                                tab.domVideoHeight = 0
+                                                tab.domVideoDuration = 0
+                                                tab.detectedMedia.clear()
+                                                synchronized(tab.seenUrls) { tab.seenUrls.clear() }
+                                            }
+                                            tab.canGoBack = view?.canGoBack() == true
+                                            tab.canGoForward = view?.canGoForward() == true
+                                            if (shieldsEnabled) {
+                                                view?.evaluateJavascript(AdBlockEngine.cosmeticShieldJs, null)
+                                            }
+                                        }
+
+                                        override fun onPageFinished(view: WebView?, url: String?) {
+                                            super.onPageFinished(view, url)
+                                            tab.canGoBack = view?.canGoBack() == true
+                                            tab.canGoForward = view?.canGoForward() == true
+                                            if (!url.isNullOrBlank()) {
+                                                tab.currentUrl = url
+                                                tab.urlInput = url
+                                            }
+                                            if (shieldsEnabled) {
+                                                view?.evaluateJavascript(AdBlockEngine.cosmeticShieldJs, null)
+                                            }
+                                            scanDomForVideos(tab, view, tab.currentUrl)
+                                        }
+                                    }
+
+                                    loadUrl(tab.currentUrl)
+                                    tab.webView = this
+                                }
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+            }
         }
 
         FloatingActionButton(
             onClick = {
-                scanDomForVideos(webView, currentUrl)
+                scanDomForVideos(activeTab, activeTab.webView, activeTab.currentUrl)
                 showMediaSheet = true
             },
-            containerColor = if (detectedMedia.isNotEmpty()) CrimsonAccent else Color(0xFF1E2B45),
+            containerColor = if (activeTab.detectedMedia.isNotEmpty()) CrimsonAccent else Color(0xFF1E2B45),
             contentColor = Color.White,
             shape = CircleShape,
             modifier = Modifier
@@ -650,9 +840,9 @@ fun InAppBrowserScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(Icons.Rounded.Download, contentDescription = "Download Media")
-                AnimatedVisibility(visible = detectedMedia.isNotEmpty(), enter = fadeIn(), exit = fadeOut()) {
+                AnimatedVisibility(visible = activeTab.detectedMedia.isNotEmpty(), enter = fadeIn(), exit = fadeOut()) {
                     Text(
-                        text = "Media (${detectedMedia.size})",
+                        text = "Media (${activeTab.detectedMedia.size})",
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 13.sp
                     )
@@ -661,6 +851,121 @@ fun InAppBrowserScreen(
         }
     }
 
+    // Multi-Tab Switcher Bottom Sheet
+    if (showTabsSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showTabsSheet = false },
+            containerColor = Color(0xFF162033),
+            contentColor = Color.White
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 8.dp)
+                    .navigationBarsPadding(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Open Tabs (${tabs.size})",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TextButton(onClick = {
+                            tabs.forEach { tab ->
+                                runCatching {
+                                    tab.webView?.stopLoading()
+                                    tab.webView?.destroy()
+                                }
+                            }
+                            tabs.clear()
+                            val fresh = BrowserTabState(initialUrl = "https://www.google.com")
+                            tabs.add(fresh)
+                            activeTabId = fresh.id
+                            showTabsSheet = false
+                        }) {
+                            Text("Close All", color = CrimsonAccent)
+                        }
+                        Button(
+                            onClick = { openNewTab() },
+                            colors = ButtonDefaults.buttonColors(containerColor = CrimsonAccent)
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("New Tab")
+                        }
+                    }
+                }
+
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    itemsIndexed(tabs, key = { _, t -> t.id }) { _, tab ->
+                        val isSelected = tab.id == activeTab.id
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (isSelected) Color(0xFF243656) else Color(0xFF1D2940),
+                            border = BorderStroke(
+                                1.2.dp,
+                                if (isSelected) SkyCyan else Color.White.copy(alpha = 0.14f)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    activeTabId = tab.id
+                                    showTabsSheet = false
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = tab.pageTitle.ifBlank { "New Tab" },
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = tab.currentUrl,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFF94A3B8),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (tab.detectedMedia.isNotEmpty()) {
+                                        Text(
+                                            text = "${tab.detectedMedia.size} media stream(s) ready",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = SkyCyan
+                                        )
+                                    }
+                                }
+                                IconButton(onClick = { closeTab(tab.id) }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Close Tab", tint = Color(0xFF94A3B8))
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+        }
+    }
+
+    // Media Sniffer Bottom Sheet
     if (showMediaSheet) {
         ModalBottomSheet(
             onDismissRequest = { showMediaSheet = false },
@@ -681,11 +986,11 @@ fun InAppBrowserScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Detected Media (${detectedMedia.size})",
+                            text = "Detected Media (${activeTab.detectedMedia.size})",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                         )
                         Text(
-                            text = pageTitle,
+                            text = activeTab.pageTitle,
                             style = MaterialTheme.typography.labelSmall,
                             color = SkyCyan,
                             maxLines = 1,
@@ -704,7 +1009,7 @@ fun InAppBrowserScreen(
                 OutlinedButton(
                     onClick = {
                         showMediaSheet = false
-                        onExtractPageUrl(currentUrl)
+                        onExtractPageUrl(activeTab.currentUrl)
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -713,7 +1018,7 @@ fun InAppBrowserScreen(
                     Text("Extract Current Page (YT / TikTok / FB / Web)")
                 }
 
-                if (detectedMedia.isEmpty()) {
+                if (activeTab.detectedMedia.isEmpty()) {
                     Text(
                         text = "No direct video stream intercepted yet. Tap Play on the video in the browser for 1 second, then tap this button again!",
                         style = MaterialTheme.typography.bodySmall,
@@ -727,7 +1032,7 @@ fun InAppBrowserScreen(
                             .heightIn(max = 320.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        itemsIndexed(detectedMedia) { idx, item ->
+                        itemsIndexed(activeTab.detectedMedia) { idx, item ->
                             val sizeLabel = if (item.contentLength > 0L) formatBytes(item.contentLength) else null
                             val bwLabel = if (item.bitrateBps > 0) "${item.bitrateBps / 1000} kbps" else null
                             val durLabel = if (item.durationSeconds > 0L) {
@@ -786,7 +1091,7 @@ fun InAppBrowserScreen(
                                     Button(
                                         onClick = {
                                             showMediaSheet = false
-                                            val details = buildDetailsFromSniffed(item, currentUrl, pageTitle)
+                                            val details = buildDetailsFromSniffed(item, activeTab.currentUrl, activeTab.pageTitle)
                                             onDownloadDetected(details)
                                         },
                                         colors = ButtonDefaults.buttonColors(containerColor = CrimsonAccent)
@@ -797,7 +1102,7 @@ fun InAppBrowserScreen(
                                     }
                                 }
                             }
-                            if (idx < detectedMedia.lastIndex) {
+                            if (idx < activeTab.detectedMedia.lastIndex) {
                                 HorizontalDivider(color = Color.Transparent, modifier = Modifier.height(2.dp))
                             }
                         }
