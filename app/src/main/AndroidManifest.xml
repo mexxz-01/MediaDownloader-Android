@@ -86,6 +86,9 @@
                 <data android:scheme="https" android:host="facebook.com" />
                 <data android:scheme="https" android:host="m.facebook.com" />
                 <data android:scheme="https" android:host="fb.watch" />
+                <data android:scheme="https" android:host="www.instagram.com" />
+                <data android:scheme="https" android:host="instagram.com" />
+                <data android:scheme="https" android:host="instagr.am" />
             </intent-filter>
         </activity>
 

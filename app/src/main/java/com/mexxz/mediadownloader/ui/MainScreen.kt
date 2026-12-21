@@ -200,6 +200,7 @@ fun MainScreen(
     onMetadataChange: (Boolean) -> Unit,
     onSaveYoutubeCookies: (String) -> Unit,
     onSaveTiktokCookies: (String) -> Unit,
+    onSaveInstagramCookies: (String) -> Unit,
     onSaveFacebookCookies: (String) -> Unit,
     onCheckForUpdates: () -> Unit,
     onReportBug: () -> Unit,
@@ -282,7 +283,7 @@ fun MainScreen(
                                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
                                     Text(
-                                        text = "ALL-IN-ONE • MEXXZ",
+                                        text = "YT • TT • IG • FB • WEB",
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontWeight = FontWeight.Bold,
                                             letterSpacing = 0.9.sp
@@ -427,7 +428,7 @@ fun MainScreen(
                             onValueChange = onQueryChange,
                             placeholder = {
                                 Text(
-                                    "Paste YouTube, TikTok, Facebook, or any video URL...",
+                                    "Paste YT, TikTok, Instagram, FB, or any URL...",
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
                                 )
                             },
@@ -636,7 +637,10 @@ fun MainScreen(
                     }
 
                     if (tasks.isEmpty()) {
-                        EmptyDashboardCard(modifier = Modifier.weight(1f))
+                        EmptyDashboardCard(
+                            onQuickOpen = { url -> onOpenBrowser(url) },
+                            modifier = Modifier.weight(1f)
+                        )
                     } else {
                         LazyColumn(
                             modifier = Modifier.weight(1f),
@@ -782,10 +786,12 @@ fun MainScreen(
         ActiveDialog.AuthSetup -> AuthSetupDialog(
             youtubeCookies = settings.youtubeAuthCookies,
             tiktokCookies = settings.tiktokAuthCookies,
+            instagramCookies = settings.instagramAuthCookies,
             facebookCookies = settings.facebookAuthCookies,
             onDismiss = onDismissDialog,
             onSaveYoutubeCookies = onSaveYoutubeCookies,
             onSaveTiktokCookies = onSaveTiktokCookies,
+            onSaveInstagramCookies = onSaveInstagramCookies,
             onSaveFacebookCookies = onSaveFacebookCookies
         )
         null -> Unit
@@ -904,7 +910,10 @@ private fun PermissionChip(
 }
 
 @Composable
-private fun EmptyDashboardCard(modifier: Modifier = Modifier) {
+private fun EmptyDashboardCard(
+    onQuickOpen: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
     Box(
         modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center
@@ -933,7 +942,7 @@ private fun EmptyDashboardCard(modifier: Modifier = Modifier) {
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Paste any YouTube, TikTok, Facebook, or direct/adult website video URL. Supports 4K/2K, HD No-Watermark, HLS (.m3u8), JS-rendered pages, Share sheet, and MX-style playback.",
+                    text = "Paste any YouTube, TikTok, Instagram, Facebook, or web/adult URL — or tap a platform below to browse ad-free and save media directly.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -941,10 +950,11 @@ private fun EmptyDashboardCard(modifier: Modifier = Modifier) {
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    InfoPill("YouTube 4K")
-                    InfoPill("TikTok No-WM")
-                    InfoPill("FB & Any Web")
-                    InfoPill("HLS + 16-Thread")
+                    InfoPill("YouTube", CrimsonAccent) { onQuickOpen("https://m.youtube.com") }
+                    InfoPill("TikTok", SkyCyan) { onQuickOpen("https://www.tiktok.com") }
+                    InfoPill("Instagram", Color(0xFFE1306C)) { onQuickOpen("https://www.instagram.com") }
+                    InfoPill("Facebook", Color(0xFF3B82F6)) { onQuickOpen("https://m.facebook.com") }
+                    InfoPill("Google Browser", Color(0xFFA78BFA)) { onQuickOpen("https://www.google.com") }
                 }
             }
         }
@@ -952,17 +962,22 @@ private fun EmptyDashboardCard(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun InfoPill(text: String) {
+private fun InfoPill(
+    text: String,
+    accent: Color = SkyCyan,
+    onClick: (() -> Unit)? = null
+) {
     Surface(
         shape = RoundedCornerShape(50),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        color = accent.copy(alpha = 0.16f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
+        modifier = if (onClick != null) Modifier.clip(RoundedCornerShape(50)).clickable(onClick = onClick) else Modifier
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
             color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
         )
     }
 }

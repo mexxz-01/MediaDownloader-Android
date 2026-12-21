@@ -102,6 +102,7 @@ class MainActivity : ComponentActivity() {
                     onMetadataChange = viewModel::updateDefaultMetadata,
                     onSaveYoutubeCookies = viewModel::saveYoutubeCookies,
                     onSaveTiktokCookies = viewModel::saveTiktokCookies,
+                    onSaveInstagramCookies = viewModel::saveInstagramCookies,
                     onSaveFacebookCookies = viewModel::saveFacebookCookies,
                     onCheckForUpdates = {
                         viewModel.dismissDialog()

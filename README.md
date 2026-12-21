@@ -7,9 +7,9 @@
 
 <img src="docs/icon.png" alt="MediaDownloader App Icon" width="112" />
 
-# MediaDownloader — YouTube + TikTok + Facebook + Any Website (Android 13+)
+# MediaDownloader — YouTube • TikTok • Instagram • Facebook • Any Web (Android 13+)
 
-**All-in-one ultra-fast parallel video downloader for YouTube (4K/2K), TikTok (HD No-Watermark), Facebook, and any website (including HLS `.m3u8` & JS-rendered video sites) for Android 13+ (API 33+)**  
+**All-in-one ultra-fast parallel video downloader for YouTube (4K/2K), TikTok (HD No-Watermark), Instagram (Reels/Posts/Carousels), Facebook, and any website (with built-in multi-tab Brave-style Ad-Free Browser & Google Search) for Android 13+ (API 33+)**  
 *16-thread chunk downloader, WebView media sniffer, HLS `.m3u8` engine, 100% Liquid Glass theme, Built-in MX-Style Player, and direct `0/Download/mediadownloader` storage.*
 
 <p>
@@ -49,7 +49,7 @@
 ```
 
 The signed APK is generated at:
-`app/build/outputs/apk/release/MediaDownloader-v1.4.0-By-Mexxz.apk`
+`app/build/outputs/apk/release/MediaDownloader-v1.5.0-By-Mexxz.apk`
 
 ---
 

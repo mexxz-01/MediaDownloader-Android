@@ -3,6 +3,8 @@ package com.mexxz.mediadownloader.ui.browser
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -165,6 +167,7 @@ fun InAppBrowserScreen(
     var activeTabId by remember { mutableStateOf(tabs.first().id) }
     val activeTab = tabs.firstOrNull { it.id == activeTabId } ?: tabs.first()
 
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
     var shieldsEnabled by remember { mutableStateOf(true) }
     var blockedCount by remember { mutableIntStateOf(0) }
     var showMediaSheet by remember { mutableStateOf(false) }
@@ -248,19 +251,21 @@ fun InAppBrowserScreen(
             val fmt = if (isHls) "HLS" else if (isWebm) "WEBM" else "MP4"
             val qLabel = urlLabel ?: if (bestH > 0) "${bestH}p • $fmt" else fmt
 
-            tab.detectedMedia.add(
-                0,
-                SniffedBrowserMedia(
-                    url = clean,
-                    title = tab.pageTitle.ifBlank { "Browser Video" },
-                    headers = headers,
-                    isHls = isHls,
-                    qualityLabel = qLabel,
-                    height = bestH,
-                    durationSeconds = tab.domVideoDuration.toLong(),
-                    formatExt = if (isHls) "m3u8" else if (isWebm) "webm" else "mp4"
-                )
+            val newItem = SniffedBrowserMedia(
+                url = clean,
+                title = tab.pageTitle.ifBlank { "Browser Video" },
+                headers = headers,
+                isHls = isHls,
+                qualityLabel = qLabel,
+                height = bestH,
+                durationSeconds = tab.domVideoDuration.toLong(),
+                formatExt = if (isHls) "m3u8" else if (isWebm) "webm" else "mp4"
             )
+            mainHandler.post {
+                if (tab.detectedMedia.none { it.url == clean }) {
+                    tab.detectedMedia.add(0, newItem)
+                }
+            }
         }
     }
 
@@ -671,6 +676,7 @@ fun InAppBrowserScreen(
                             "Google" to "https://www.google.com",
                             "YouTube" to "https://m.youtube.com",
                             "TikTok" to "https://www.tiktok.com",
+                            "Instagram" to "https://www.instagram.com",
                             "Facebook" to "https://m.facebook.com"
                         ).forEach { (label, url) ->
                             FilterChip(
@@ -761,7 +767,7 @@ fun InAppBrowserScreen(
                                             val pageHost = runCatching { Uri.parse(tab.currentUrl).host }.getOrNull()
 
                                             if (shieldsEnabled && AdBlockEngine.isAdRequest(reqUrl, pageHost)) {
-                                                blockedCount++
+                                                mainHandler.post { blockedCount++ }
                                                 return AdBlockEngine.emptyResponse()
                                             }
 

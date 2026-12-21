@@ -85,6 +85,17 @@ object QueryResolver {
             )
         }
 
+        // 1b. Explicit Instagram URL
+        if (InstagramExtractor.isInstagramUrl(cleaned)) {
+            val normalizedIg = normalizeUrl(cleaned)
+            val details = InstagramExtractor.fetchVideoDetails(normalizedIg)
+            return QueryResult(
+                kind = QueryResultKind.VIDEO,
+                title = details.video.title,
+                videos = listOf(details.video)
+            )
+        }
+
         // 2. Explicit YouTube URL
         val youtube = ServiceList.YouTube
         val normalizedYt = normalizeYoutubeUrl(cleaned)

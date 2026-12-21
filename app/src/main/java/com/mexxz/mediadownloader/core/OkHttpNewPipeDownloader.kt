@@ -16,6 +16,7 @@ import java.util.concurrent.TimeUnit
 class OkHttpNewPipeDownloader(
     val youtubeCookiesProvider: () -> String,
     val tiktokCookiesProvider: () -> String,
+    val instagramCookiesProvider: () -> String,
     val facebookCookiesProvider: () -> String
 ) : Downloader() {
 

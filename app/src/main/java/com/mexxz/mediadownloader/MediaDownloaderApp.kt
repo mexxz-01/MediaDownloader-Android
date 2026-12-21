@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import com.mexxz.mediadownloader.core.CrashReporter
 import com.mexxz.mediadownloader.core.HistoryRepository
+import com.mexxz.mediadownloader.core.InstagramExtractor
 import com.mexxz.mediadownloader.core.OkHttpNewPipeDownloader
 import com.mexxz.mediadownloader.core.SettingsRepository
 import com.mexxz.mediadownloader.core.TikTokExtractor
@@ -35,10 +36,12 @@ class MediaDownloaderApp : Application() {
         downloader = OkHttpNewPipeDownloader(
             youtubeCookiesProvider = { settingsRepository.settings.value.youtubeAuthCookies },
             tiktokCookiesProvider = { settingsRepository.settings.value.tiktokAuthCookies },
+            instagramCookiesProvider = { settingsRepository.settings.value.instagramAuthCookies },
             facebookCookiesProvider = { settingsRepository.settings.value.facebookAuthCookies }
         )
         NewPipe.init(downloader, Localization.DEFAULT)
         TikTokExtractor.init(downloader)
+        InstagramExtractor.init(this, downloader)
         UniversalWebExtractor.init(this, downloader)
 
         createNotificationChannels()

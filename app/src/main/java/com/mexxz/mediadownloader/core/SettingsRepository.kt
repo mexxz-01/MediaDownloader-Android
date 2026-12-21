@@ -36,6 +36,7 @@ class SettingsRepository(context: Context) {
             shouldSkipExistingFiles = prefs.getBoolean("skip_existing", false),
             youtubeAuthCookies = prefs.getString("yt_auth_cookies", "") ?: "",
             tiktokAuthCookies = prefs.getString("tt_auth_cookies", "") ?: "",
+            instagramAuthCookies = prefs.getString("ig_auth_cookies", "") ?: "",
             facebookAuthCookies = prefs.getString("fb_auth_cookies", "") ?: ""
         )
     }
@@ -56,6 +57,7 @@ class SettingsRepository(context: Context) {
             .putBoolean("skip_existing", updated.shouldSkipExistingFiles)
             .putString("yt_auth_cookies", updated.youtubeAuthCookies)
             .putString("tt_auth_cookies", updated.tiktokAuthCookies)
+            .putString("ig_auth_cookies", updated.instagramAuthCookies)
             .putString("fb_auth_cookies", updated.facebookAuthCookies)
             .apply()
     }

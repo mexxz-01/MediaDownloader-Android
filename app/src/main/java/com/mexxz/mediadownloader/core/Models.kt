@@ -15,6 +15,7 @@ enum class ThemeMode(val label: String) {
 enum class MediaPlatform(val label: String) {
     YOUTUBE("YouTube"),
     TIKTOK("TikTok"),
+    INSTAGRAM("Instagram"),
     FACEBOOK("Facebook"),
     WEB("Web")
 }
@@ -76,7 +77,7 @@ data class VideoItem(
         get() {
             if (photoUrls.isNotEmpty() && durationSeconds <= 0) return "${photoUrls.size} Photos"
             if (durationSeconds <= 0) return when (platform) {
-                MediaPlatform.TIKTOK -> "Clip"
+                MediaPlatform.TIKTOK, MediaPlatform.INSTAGRAM -> "Clip"
                 MediaPlatform.FACEBOOK, MediaPlatform.WEB -> "Video"
                 MediaPlatform.YOUTUBE -> "Live"
             }
@@ -191,11 +192,13 @@ data class AppSettings(
     val shouldSkipExistingFiles: Boolean = false,
     val youtubeAuthCookies: String = "",
     val tiktokAuthCookies: String = "",
+    val instagramAuthCookies: String = "",
     val facebookAuthCookies: String = ""
 ) {
     val hasAnyAuth: Boolean
         get() = youtubeAuthCookies.isNotBlank() ||
             tiktokAuthCookies.isNotBlank() ||
+            instagramAuthCookies.isNotBlank() ||
             facebookAuthCookies.isNotBlank()
 }
 

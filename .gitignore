@@ -8,6 +8,7 @@
 /app/build/
 /captures/
 .cxx/
+.kotlin/
 *.jks
 *.keystore
 keystore.properties

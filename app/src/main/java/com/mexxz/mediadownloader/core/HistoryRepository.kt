@@ -108,6 +108,7 @@ class HistoryRepository(context: Context) {
                         val u = obj.optString("videoUrl").lowercase()
                         when {
                             u.contains("tiktok.com") -> MediaPlatform.TIKTOK
+                            u.contains("instagram.com") || u.contains("instagr.am") -> MediaPlatform.INSTAGRAM
                             u.contains("facebook.com") || u.contains("fb.watch") -> MediaPlatform.FACEBOOK
                             u.contains("youtube.com") || u.contains("youtu.be") -> MediaPlatform.YOUTUBE
                             else -> MediaPlatform.WEB

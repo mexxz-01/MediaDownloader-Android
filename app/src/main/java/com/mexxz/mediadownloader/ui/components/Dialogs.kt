@@ -150,6 +150,7 @@ fun PlatformTag(platform: MediaPlatform, modifier: Modifier = Modifier) {
     val accent = when (platform) {
         MediaPlatform.YOUTUBE -> CrimsonAccent
         MediaPlatform.TIKTOK -> SkyCyan
+        MediaPlatform.INSTAGRAM -> Color(0xFFE1306C)
         MediaPlatform.FACEBOOK -> Color(0xFF3B82F6)
         MediaPlatform.WEB -> Color(0xFFA78BFA)
     }
@@ -837,7 +838,7 @@ fun SettingsDialog(
                     Spacer(Modifier.width(8.dp))
                     Text(
                         if (settings.hasAnyAuth) "Accounts & Cookies (Connected)"
-                        else "YouTube / TikTok / FB Sign-In"
+                        else "YT / TikTok / IG / FB Sign-In"
                     )
                 }
 
@@ -869,7 +870,7 @@ fun SettingsDialog(
                 }
 
                 Text(
-                    text = "YouTube + TikTok + FB + Any Web • 16-Thread Fast Engine • Output: 0/Download/${MediaStorageHelper.SUBFOLDER} • Report a Bug attaches device specs (${CrashReporter.DEVELOPER_EMAIL}) with blank email body.",
+                    text = "YT • TikTok • Instagram • FB • Any Web • 16-Thread Engine • Output: 0/Download/${MediaStorageHelper.SUBFOLDER} • Report a Bug attaches device specs (${CrashReporter.DEVELOPER_EMAIL}) with blank email body.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -890,25 +891,30 @@ fun SettingsDialog(
 fun AuthSetupDialog(
     youtubeCookies: String,
     tiktokCookies: String,
+    instagramCookies: String,
     facebookCookies: String,
     onDismiss: () -> Unit,
     onSaveYoutubeCookies: (String) -> Unit,
     onSaveTiktokCookies: (String) -> Unit,
+    onSaveInstagramCookies: (String) -> Unit,
     onSaveFacebookCookies: (String) -> Unit
 ) {
     var activePlatform by remember { mutableStateOf(MediaPlatform.YOUTUBE) }
     var capturedYt by remember { mutableStateOf(youtubeCookies) }
     var capturedTt by remember { mutableStateOf(tiktokCookies) }
+    var capturedIg by remember { mutableStateOf(instagramCookies) }
     var capturedFb by remember { mutableStateOf(facebookCookies) }
 
     val targetDomain = when (activePlatform) {
         MediaPlatform.YOUTUBE -> "https://www.youtube.com"
         MediaPlatform.TIKTOK -> "https://www.tiktok.com"
+        MediaPlatform.INSTAGRAM -> "https://www.instagram.com"
         else -> "https://m.facebook.com"
     }
     val loginUrl = when (activePlatform) {
         MediaPlatform.YOUTUBE -> "https://accounts.google.com/ServiceLogin?continue=https://www.youtube.com"
         MediaPlatform.TIKTOK -> "https://www.tiktok.com/login"
+        MediaPlatform.INSTAGRAM -> "https://www.instagram.com/accounts/login/"
         else -> "https://m.facebook.com/login.php"
     }
 
@@ -949,10 +955,16 @@ fun AuthSetupDialog(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf(MediaPlatform.YOUTUBE, MediaPlatform.TIKTOK, MediaPlatform.FACEBOOK).forEach { p ->
+                    listOf(
+                        MediaPlatform.YOUTUBE,
+                        MediaPlatform.TIKTOK,
+                        MediaPlatform.INSTAGRAM,
+                        MediaPlatform.FACEBOOK
+                    ).forEach { p ->
                         val connected = when (p) {
                             MediaPlatform.YOUTUBE -> youtubeCookies.isNotBlank()
                             MediaPlatform.TIKTOK -> tiktokCookies.isNotBlank()
+                            MediaPlatform.INSTAGRAM -> instagramCookies.isNotBlank()
                             else -> facebookCookies.isNotBlank()
                         }
                         FilterChip(
@@ -987,6 +999,7 @@ fun AuthSetupDialog(
                                                 when (activePlatform) {
                                                     MediaPlatform.YOUTUBE -> capturedYt = cookie
                                                     MediaPlatform.TIKTOK -> capturedTt = cookie
+                                                    MediaPlatform.INSTAGRAM -> capturedIg = cookie
                                                     else -> capturedFb = cookie
                                                 }
                                             }
@@ -1008,6 +1021,7 @@ fun AuthSetupDialog(
                             when (activePlatform) {
                                 MediaPlatform.YOUTUBE -> onSaveYoutubeCookies("")
                                 MediaPlatform.TIKTOK -> onSaveTiktokCookies("")
+                                MediaPlatform.INSTAGRAM -> onSaveInstagramCookies("")
                                 else -> onSaveFacebookCookies("")
                             }
                         },
@@ -1021,6 +1035,7 @@ fun AuthSetupDialog(
                             when (activePlatform) {
                                 MediaPlatform.YOUTUBE -> onSaveYoutubeCookies(latest ?: capturedYt)
                                 MediaPlatform.TIKTOK -> onSaveTiktokCookies(latest ?: capturedTt)
+                                MediaPlatform.INSTAGRAM -> onSaveInstagramCookies(latest ?: capturedIg)
                                 else -> onSaveFacebookCookies(latest ?: capturedFb)
                             }
                         },

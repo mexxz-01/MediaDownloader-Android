@@ -16,6 +16,9 @@ object VideoDownloadResolver {
             if (video.platform == MediaPlatform.TIKTOK || TikTokExtractor.isTikTokUrl(video.url)) {
                 return@withContext TikTokExtractor.fetchVideoDetails(video.url)
             }
+            if (video.platform == MediaPlatform.INSTAGRAM || InstagramExtractor.isInstagramUrl(video.url)) {
+                return@withContext InstagramExtractor.fetchVideoDetails(video.url)
+            }
             if (video.platform == MediaPlatform.FACEBOOK || video.platform == MediaPlatform.WEB) {
                 return@withContext UniversalWebExtractor.fetchVideoDetails(video.url)
             }

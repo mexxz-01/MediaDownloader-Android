@@ -72,49 +72,53 @@ object HlsDownloader {
         }
 
         val segDir = File(tempDir, "hls_segs").apply { mkdirs() }
-        val initFile = initMapUrl?.let { mapUrl ->
-            File(segDir, "init.mp4").also { f ->
-                val bytes = fetchBytes(httpClient, mapUrl, stream.headers)
-                f.writeBytes(bytes)
-            }
-        }
-
-        val totalCount = segments.size
-        val completedCount = AtomicInteger(0)
-        val totalBytes = AtomicLong(0L)
-        val concurrency = 8
-
-        // Download segments in bounded batches of 8 concurrent requests
-        for (chunkStart in segments.indices step concurrency) {
-            coroutineContext.ensureActive()
-            val chunkEnd = minOf(chunkStart + concurrency, segments.size)
-            (chunkStart until chunkEnd).map { idx ->
-                async(Dispatchers.IO) {
-                    val segUrl = segments[idx]
-                    val rawBytes = fetchBytesWithRetry(httpClient, segUrl, stream.headers)
-                    val finalBytes = if (aesKeyBytes != null) {
-                        val iv = keyIv ?: sequenceNumberIv(idx)
-                        decryptAes128(rawBytes, aesKeyBytes, iv)
-                    } else rawBytes
-                    val segFile = File(segDir, "seg_${idx.toString().padStart(6, '0')}.ts")
-                    segFile.writeBytes(finalBytes)
-                    val doneBytes = totalBytes.addAndGet(finalBytes.size.toLong())
-                    val doneSegs = completedCount.incrementAndGet()
-                    onProgress(doneBytes, doneSegs, totalCount)
+        try {
+            val initFile = initMapUrl?.let { mapUrl ->
+                File(segDir, "init.mp4").also { f ->
+                    val bytes = fetchBytes(httpClient, mapUrl, stream.headers)
+                    f.writeBytes(bytes)
                 }
-            }.awaitAll()
-        }
-
-        // Concatenate init + all segments cleanly into destFile
-        FileOutputStream(destFile, false).use { out ->
-            initFile?.inputStream()?.use { it.copyTo(out) }
-            for (idx in segments.indices) {
-                coroutineContext.ensureActive()
-                val segFile = File(segDir, "seg_${idx.toString().padStart(6, '0')}.ts")
-                segFile.inputStream().use { it.copyTo(out, bufferSize = 64 * 1024) }
-                segFile.delete()
             }
-            out.flush()
+
+            val totalCount = segments.size
+            val completedCount = AtomicInteger(0)
+            val totalBytes = AtomicLong(0L)
+            val concurrency = 8
+
+            // Download segments in bounded batches of 8 concurrent requests
+            for (chunkStart in segments.indices step concurrency) {
+                coroutineContext.ensureActive()
+                val chunkEnd = minOf(chunkStart + concurrency, segments.size)
+                (chunkStart until chunkEnd).map { idx ->
+                    async(Dispatchers.IO) {
+                        val segUrl = segments[idx]
+                        val rawBytes = fetchBytesWithRetry(httpClient, segUrl, stream.headers)
+                        val finalBytes = if (aesKeyBytes != null) {
+                            val iv = keyIv ?: sequenceNumberIv(idx)
+                            decryptAes128(rawBytes, aesKeyBytes, iv)
+                        } else rawBytes
+                        val segFile = File(segDir, "seg_${idx.toString().padStart(6, '0')}.ts")
+                        segFile.writeBytes(finalBytes)
+                        val doneBytes = totalBytes.addAndGet(finalBytes.size.toLong())
+                        val doneSegs = completedCount.incrementAndGet()
+                        onProgress(doneBytes, doneSegs, totalCount)
+                    }
+                }.awaitAll()
+            }
+
+            // Concatenate init + all segments cleanly into destFile
+            FileOutputStream(destFile, false).use { out ->
+                initFile?.inputStream()?.use { it.copyTo(out) }
+                for (idx in segments.indices) {
+                    coroutineContext.ensureActive()
+                    val segFile = File(segDir, "seg_${idx.toString().padStart(6, '0')}.ts")
+                    segFile.inputStream().use { it.copyTo(out, bufferSize = 64 * 1024) }
+                    segFile.delete()
+                }
+                out.flush()
+            }
+        } finally {
+            runCatching { segDir.deleteRecursively() }
         }
     }
 
