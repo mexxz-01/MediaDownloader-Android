@@ -3,10 +3,12 @@ package com.mexxz.mediadownloader
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import com.mexxz.mediadownloader.core.BrowserDataRepository
 import com.mexxz.mediadownloader.core.CrashReporter
 import com.mexxz.mediadownloader.core.HistoryRepository
 import com.mexxz.mediadownloader.core.InstagramExtractor
 import com.mexxz.mediadownloader.core.OkHttpNewPipeDownloader
+import com.mexxz.mediadownloader.core.PrivateVaultRepository
 import com.mexxz.mediadownloader.core.SettingsRepository
 import com.mexxz.mediadownloader.core.TikTokExtractor
 import com.mexxz.mediadownloader.core.UniversalWebExtractor
@@ -22,6 +24,12 @@ class MediaDownloaderApp : Application() {
     lateinit var historyRepository: HistoryRepository
         private set
 
+    lateinit var browserDataRepository: BrowserDataRepository
+        private set
+
+    lateinit var privateVaultRepository: PrivateVaultRepository
+        private set
+
     lateinit var downloader: OkHttpNewPipeDownloader
         private set
 
@@ -33,6 +41,8 @@ class MediaDownloaderApp : Application() {
         CrashReporter.install(this)
         settingsRepository = SettingsRepository(this)
         historyRepository = HistoryRepository(this)
+        browserDataRepository = BrowserDataRepository(this)
+        privateVaultRepository = PrivateVaultRepository(this)
         downloader = OkHttpNewPipeDownloader(
             youtubeCookiesProvider = { settingsRepository.settings.value.youtubeAuthCookies },
             tiktokCookiesProvider = { settingsRepository.settings.value.tiktokAuthCookies },

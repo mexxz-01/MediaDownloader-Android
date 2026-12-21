@@ -80,8 +80,10 @@ class DownloadManager(
         val ids = _tasks.value
             .filter {
                 it.status == DownloadStatus.ENQUEUED ||
+                    it.status == DownloadStatus.WAITING_WIFI ||
                     it.status == DownloadStatus.STARTED ||
-                    it.status == DownloadStatus.MUXING
+                    it.status == DownloadStatus.MUXING ||
+                    it.status == DownloadStatus.PAUSED
             }
             .map { it.id }
         ids.forEach { id ->
@@ -95,6 +97,69 @@ class DownloadManager(
             }
         }
         syncForegroundNotification(force = true)
+    }
+
+    fun pause(taskId: String) {
+        activeJobs.remove(taskId)?.cancel()
+        updateTask(taskId) {
+            it.copy(
+                status = DownloadStatus.PAUSED,
+                statusDetail = "Paused",
+                errorMessage = null
+            )
+        }
+        syncForegroundNotification(force = true)
+        dispatchQueue()
+    }
+
+    fun resume(taskId: String) {
+        val current = _tasks.value.firstOrNull { it.id == taskId } ?: return
+        if (current.status != DownloadStatus.PAUSED && current.status != DownloadStatus.WAITING_WIFI) return
+        updateTask(taskId) {
+            it.copy(
+                status = DownloadStatus.ENQUEUED,
+                statusDetail = "Queued",
+                errorMessage = null
+            )
+        }
+        dispatchQueue()
+    }
+
+    fun pauseAll() {
+        val ids = _tasks.value
+            .filter {
+                it.status == DownloadStatus.ENQUEUED ||
+                    it.status == DownloadStatus.STARTED ||
+                    it.status == DownloadStatus.MUXING
+            }
+            .map { it.id }
+        ids.forEach { id ->
+            activeJobs.remove(id)?.cancel()
+            updateTask(id) {
+                it.copy(
+                    status = DownloadStatus.PAUSED,
+                    statusDetail = "Paused",
+                    errorMessage = null
+                )
+            }
+        }
+        syncForegroundNotification(force = true)
+    }
+
+    fun resumeAll() {
+        val ids = _tasks.value
+            .filter { it.status == DownloadStatus.PAUSED || it.status == DownloadStatus.WAITING_WIFI }
+            .map { it.id }
+        ids.forEach { id ->
+            updateTask(id) {
+                it.copy(
+                    status = DownloadStatus.ENQUEUED,
+                    statusDetail = "Queued",
+                    errorMessage = null
+                )
+            }
+        }
+        dispatchQueue()
     }
 
     fun retry(taskId: String) {
@@ -146,7 +211,23 @@ class DownloadManager(
 
     @Synchronized
     private fun dispatchQueue() {
-        val limit = settingsRepository.settings.value.parallelLimit.coerceIn(1, 5)
+        val currentSettings = settingsRepository.settings.value
+        val limit = currentSettings.parallelLimit.coerceIn(1, 5)
+        if (currentSettings.wifiOnly && !MediaStorageHelper.isWifiConnected(context)) {
+            val waitingIds = _tasks.value
+                .filter { it.status == DownloadStatus.ENQUEUED && !activeJobs.containsKey(it.id) }
+                .map { it.id }
+            waitingIds.forEach { id ->
+                updateTask(id) {
+                    it.copy(
+                        status = DownloadStatus.WAITING_WIFI,
+                        statusDetail = "Waiting for Wi-Fi"
+                    )
+                }
+            }
+            return
+        }
+
         val runningCount = activeJobs.size
         if (runningCount >= limit) return
 
@@ -174,7 +255,7 @@ class DownloadManager(
             val settings = settingsRepository.settings.value
 
             if (settings.shouldSkipExistingFiles &&
-                MediaStorageHelper.existsInDownloads(context, initialTask.fileName)
+                MediaStorageHelper.existsInDownloads(context, initialTask.fileName, settings.downloadSubfolder)
             ) {
                 updateTask(taskId) {
                     it.copy(
@@ -223,7 +304,8 @@ class DownloadManager(
                         context = context,
                         sourceFile = imgFile,
                         fileName = slideName,
-                        mimeType = "image/jpeg"
+                        mimeType = "image/jpeg",
+                        subfolder = settings.downloadSubfolder
                     )
                     if (firstSavedUri == null) firstSavedUri = res.uri.toString()
                     savedCount++
@@ -426,7 +508,8 @@ class DownloadManager(
                 context = context,
                 sourceFile = outputTempFile,
                 fileName = finalFileName,
-                mimeType = finalContainer.mimeType
+                mimeType = finalContainer.mimeType,
+                subfolder = settings.downloadSubfolder
             )
 
             if (initialTask.downloadSubtitles && resolvedDetails != null) {
@@ -441,7 +524,8 @@ class DownloadManager(
                             context = context,
                             sourceFile = subFile,
                             fileName = "$stem.${sub.languageTag}.${sub.extension}",
-                            mimeType = "text/plain"
+                            mimeType = "text/plain",
+                            subfolder = settings.downloadSubfolder
                         )
                     }
                 }

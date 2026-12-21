@@ -56,6 +56,9 @@ class MainActivity : ComponentActivity() {
             val uiState by viewModel.uiState.collectAsState()
             val tasks by viewModel.tasks.collectAsState()
             val history by viewModel.history.collectAsState()
+            val bookmarks by viewModel.bookmarks.collectAsState()
+            val browserHistory by viewModel.browserHistory.collectAsState()
+            val vaultItems by viewModel.vaultItems.collectAsState()
 
             MediaDownloaderTheme(themeMode = settings.themeMode) {
                 MainScreen(
@@ -83,6 +86,32 @@ class MainActivity : ComponentActivity() {
                     onStartMultiple = viewModel::startMultipleDownloads,
                     onCancelTask = viewModel::cancelTask,
                     onRetryTask = viewModel::retryTask,
+                    onPauseTask = viewModel::pauseTask,
+                    onResumeTask = viewModel::resumeTask,
+                    onPauseAll = viewModel::pauseAllDownloads,
+                    onResumeAll = viewModel::resumeAllDownloads,
+                    onMoveTaskToVault = viewModel::moveTaskToVault,
+                    onMoveHistoryToVault = viewModel::moveHistoryToVault,
+                    onOpenVault = viewModel::openPrivateVault,
+                    bookmarks = bookmarks,
+                    browserHistory = browserHistory,
+                    vaultItems = vaultItems,
+                    onAddBookmark = viewModel::addBookmark,
+                    onRemoveBookmark = viewModel::removeBookmark,
+                    onRecordBrowserVisit = viewModel::recordBrowserVisit,
+                    onRemoveBrowserHistoryItem = viewModel::removeBrowserHistoryItem,
+                    onClearBrowserHistory = viewModel::clearBrowserHistory,
+                    onWifiOnlyChange = viewModel::updateWifiOnly,
+                    onSubfolderChange = viewModel::updateDownloadSubfolder,
+                    onSearchEngineChange = viewModel::updateSearchEngine,
+                    onDesktopModeChange = viewModel::updateDesktopModeDefault,
+                    onSetVaultPin = viewModel::setVaultPin,
+                    onVerifyVaultPin = viewModel::verifyVaultPin,
+                    onClearVaultPin = viewModel::clearVaultPin,
+                    onPlayVaultItem = viewModel::playVaultItem,
+                    onUnlockVaultItem = viewModel::unlockVaultItem,
+                    onRenameVaultItem = viewModel::renameVaultItem,
+                    onDeleteVaultItem = viewModel::deleteVaultItem,
                     onRemoveTask = viewModel::removeTask,
                     onClearFinished = viewModel::clearFinishedTasks,
                     onOpenFile = viewModel::openDownloadedFile,

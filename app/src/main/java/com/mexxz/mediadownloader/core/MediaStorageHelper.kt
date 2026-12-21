@@ -3,6 +3,8 @@ package com.mexxz.mediadownloader.core
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
@@ -17,12 +19,23 @@ data class SavedMediaResult(
 object MediaStorageHelper {
     const val SUBFOLDER = "mediadownloader"
 
-    fun existsInDownloads(context: Context, fileName: String): Boolean {
+    fun isWifiConnected(context: Context): Boolean {
+        return runCatching {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val network = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(network) ?: return false
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+        }.getOrDefault(false)
+    }
+
+    fun existsInDownloads(context: Context, fileName: String, subfolder: String = SUBFOLDER): Boolean {
+        val folder = subfolder.ifBlank { SUBFOLDER }
         return runCatching {
             val resolver = context.contentResolver
             val projection = arrayOf(MediaStore.Downloads._ID)
             val selection = "${MediaStore.Downloads.DISPLAY_NAME} = ? AND ${MediaStore.Downloads.RELATIVE_PATH} LIKE ?"
-            val args = arrayOf(fileName, "%$SUBFOLDER%")
+            val args = arrayOf(fileName, "%$folder%")
             resolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, projection, selection, args, null)
                 ?.use { cursor -> cursor.count > 0 } ?: false
         }.getOrDefault(false)
@@ -32,15 +45,17 @@ object MediaStorageHelper {
         context: Context,
         sourceFile: File,
         fileName: String,
-        mimeType: String
+        mimeType: String,
+        subfolder: String = SUBFOLDER
     ): SavedMediaResult {
+        val folder = subfolder.trim().trim('/').ifBlank { SUBFOLDER }
         val resolver = context.contentResolver
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, fileName)
             put(MediaStore.Downloads.MIME_TYPE, mimeType)
             put(
                 MediaStore.Downloads.RELATIVE_PATH,
-                "${Environment.DIRECTORY_DOWNLOADS}/$SUBFOLDER"
+                "${Environment.DIRECTORY_DOWNLOADS}/$folder"
             )
             put(MediaStore.Downloads.IS_PENDING, 1)
         }
@@ -61,13 +76,32 @@ object MediaStorageHelper {
             resolver.update(uri, doneValues, null, null)
             SavedMediaResult(
                 uri = uri,
-                displayPath = "Downloads/$SUBFOLDER/$fileName",
+                displayPath = "Downloads/$folder/$fileName",
                 rawFilePath = null
             )
         } catch (t: Throwable) {
             runCatching { resolver.delete(uri, null, null) }
             throw t
         }
+    }
+
+    fun renameMedia(context: Context, uriString: String, newDisplayName: String): Boolean {
+        val clean = FileNameTemplate.sanitize(newDisplayName)
+        if (clean.isBlank()) return false
+        return runCatching {
+            val uri = Uri.parse(uriString)
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, clean)
+            }
+            context.contentResolver.update(uri, values, null, null) > 0
+        }.getOrDefault(false)
+    }
+
+    fun deleteMedia(context: Context, uriString: String): Boolean {
+        return runCatching {
+            val uri = Uri.parse(uriString)
+            context.contentResolver.delete(uri, null, null) > 0
+        }.getOrDefault(false)
     }
 
     fun openMedia(context: Context, uriString: String, mimeType: String): Boolean {

@@ -52,6 +52,8 @@ import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -110,7 +112,13 @@ import com.mexxz.mediadownloader.core.VideoDownloadOption
 import com.mexxz.mediadownloader.core.VideoItem
 import com.mexxz.mediadownloader.core.VideoQualityPreference
 import com.mexxz.mediadownloader.core.formatBytes
+import com.mexxz.mediadownloader.core.BrowserBookmark
+import com.mexxz.mediadownloader.core.BrowserHistoryItem
+import com.mexxz.mediadownloader.core.SearchEngine
+import com.mexxz.mediadownloader.core.VaultMediaItem
 import com.mexxz.mediadownloader.ui.browser.InAppBrowserScreen
+import com.mexxz.mediadownloader.ui.components.ImagePreviewDialog
+import com.mexxz.mediadownloader.ui.components.PrivateVaultDialog
 import com.mexxz.mediadownloader.ui.components.AuthSetupDialog
 import com.mexxz.mediadownloader.ui.components.CrashReportDialog
 import com.mexxz.mediadownloader.ui.components.ForceUpdateDialog
@@ -181,6 +189,32 @@ fun MainScreen(
     ) -> Unit,
     onCancelTask: (String) -> Unit,
     onRetryTask: (String) -> Unit,
+    onPauseTask: (String) -> Unit = {},
+    onResumeTask: (String) -> Unit = {},
+    onPauseAll: () -> Unit = {},
+    onResumeAll: () -> Unit = {},
+    onMoveTaskToVault: (DownloadTask) -> Unit = {},
+    onMoveHistoryToVault: (HistoryItem) -> Unit = {},
+    onOpenVault: () -> Unit = {},
+    bookmarks: List<BrowserBookmark> = emptyList(),
+    browserHistory: List<BrowserHistoryItem> = emptyList(),
+    vaultItems: List<VaultMediaItem> = emptyList(),
+    onAddBookmark: (String, String, String) -> Boolean = { _, _, _ -> false },
+    onRemoveBookmark: (String) -> Unit = {},
+    onRecordBrowserVisit: (String, String) -> Unit = { _, _ -> },
+    onRemoveBrowserHistoryItem: (String) -> Unit = {},
+    onClearBrowserHistory: () -> Unit = {},
+    onWifiOnlyChange: (Boolean) -> Unit = {},
+    onSubfolderChange: (String) -> Unit = {},
+    onSearchEngineChange: (SearchEngine) -> Unit = {},
+    onDesktopModeChange: (Boolean) -> Unit = {},
+    onSetVaultPin: (String) -> Unit = {},
+    onVerifyVaultPin: (String) -> Boolean = { false },
+    onClearVaultPin: () -> Unit = {},
+    onPlayVaultItem: (VaultMediaItem) -> Unit = {},
+    onUnlockVaultItem: (VaultMediaItem) -> Unit = {},
+    onRenameVaultItem: (String, String) -> Unit = { _, _ -> },
+    onDeleteVaultItem: (VaultMediaItem) -> Unit = {},
     onRemoveTask: (String) -> Unit,
     onClearFinished: () -> Unit,
     onOpenFile: (DownloadTask) -> Unit,
@@ -616,21 +650,33 @@ fun MainScreen(
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onBackground
                             )
-                            if (tasks.any {
-                                    it.status == DownloadStatus.COMPLETED ||
-                                        it.status == DownloadStatus.FAILED ||
-                                        it.status == DownloadStatus.CANCELED
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (tasks.any { it.status == DownloadStatus.ENQUEUED || it.status == DownloadStatus.STARTED || it.status == DownloadStatus.MUXING }) {
+                                    TextButton(onClick = onPauseAll) {
+                                        Text("Pause all", color = WarningSky)
+                                    }
                                 }
-                            ) {
-                                TextButton(onClick = onClearFinished) {
-                                    Icon(
-                                        Icons.Rounded.DeleteSweep,
-                                        contentDescription = null,
-                                        tint = SkyCyan,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Clear finished", color = SkyCyan)
+                                if (tasks.any { it.status == DownloadStatus.PAUSED || it.status == DownloadStatus.WAITING_WIFI }) {
+                                    TextButton(onClick = onResumeAll) {
+                                        Text("Resume all", color = SuccessGreen)
+                                    }
+                                }
+                                if (tasks.any {
+                                        it.status == DownloadStatus.COMPLETED ||
+                                            it.status == DownloadStatus.FAILED ||
+                                            it.status == DownloadStatus.CANCELED
+                                    }
+                                ) {
+                                    TextButton(onClick = onClearFinished) {
+                                        Icon(
+                                            Icons.Rounded.DeleteSweep,
+                                            contentDescription = null,
+                                            tint = SkyCyan,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Clear", color = SkyCyan)
+                                    }
                                 }
                             }
                         }
@@ -652,6 +698,9 @@ fun MainScreen(
                                     task = task,
                                     onCancel = { onCancelTask(task.id) },
                                     onRetry = { onRetryTask(task.id) },
+                                    onPause = { onPauseTask(task.id) },
+                                    onResume = { onResumeTask(task.id) },
+                                    onMoveToVault = { onMoveTaskToVault(task) },
                                     onRemove = { onRemoveTask(task.id) },
                                     onOpen = { onOpenFile(task) },
                                     onShare = { onShareFile(task) }
@@ -711,6 +760,16 @@ fun MainScreen(
             InAppBrowserScreen(
                 initialUrl = uiState.browserInitialUrl,
                 httpClient = browserHttpClient,
+                bookmarks = bookmarks,
+                browserHistory = browserHistory,
+                searchEngine = settings.searchEngine,
+                desktopModeDefault = settings.desktopModeDefault,
+                onAddBookmark = onAddBookmark,
+                onRemoveBookmark = onRemoveBookmark,
+                onRecordVisit = onRecordBrowserVisit,
+                onRemoveHistoryItem = onRemoveBrowserHistoryItem,
+                onClearHistory = onClearBrowserHistory,
+                onSearchEngineChange = onSearchEngineChange,
                 onClose = onCloseBrowser,
                 onDownloadDetected = onBrowserDownloadDetected,
                 onExtractPageUrl = onBrowserExtractPage
@@ -779,9 +838,31 @@ fun MainScreen(
             onSkipExistingChange = onSkipExistingChange,
             onSubtitlesChange = onSubtitlesChange,
             onMetadataChange = onMetadataChange,
+            onWifiOnlyChange = onWifiOnlyChange,
+            onSubfolderChange = onSubfolderChange,
+            onSearchEngineChange = onSearchEngineChange,
+            onDesktopModeChange = onDesktopModeChange,
+            onOpenVault = onOpenVault,
             onOpenAuth = onOpenAuth,
             onCheckForUpdates = onCheckForUpdates,
             onReportBug = onReportBug
+        )
+        ActiveDialog.PrivateVault -> PrivateVaultDialog(
+            hasPin = settings.hasVaultPin,
+            items = vaultItems,
+            onSetPin = onSetVaultPin,
+            onVerifyPin = onVerifyVaultPin,
+            onClearPin = onClearVaultPin,
+            onPlay = onPlayVaultItem,
+            onUnlock = onUnlockVaultItem,
+            onRename = onRenameVaultItem,
+            onDelete = onDeleteVaultItem,
+            onDismiss = onDismissDialog
+        )
+        is ActiveDialog.ImagePreview -> ImagePreviewDialog(
+            uriString = dialog.uriString,
+            title = dialog.title,
+            onDismiss = onDismissDialog
         )
         ActiveDialog.AuthSetup -> AuthSetupDialog(
             youtubeCookies = settings.youtubeAuthCookies,
@@ -987,6 +1068,9 @@ private fun DownloadTaskCard(
     task: DownloadTask,
     onCancel: () -> Unit,
     onRetry: () -> Unit,
+    onPause: () -> Unit = {},
+    onResume: () -> Unit = {},
+    onMoveToVault: () -> Unit = {},
     onRemove: () -> Unit,
     onOpen: () -> Unit,
     onShare: () -> Unit
@@ -995,6 +1079,7 @@ private fun DownloadTaskCard(
         DownloadStatus.COMPLETED -> SuccessGreen
         DownloadStatus.FAILED -> ErrorRed
         DownloadStatus.CANCELED -> WarningSky
+        DownloadStatus.PAUSED, DownloadStatus.WAITING_WIFI -> WarningSky
         DownloadStatus.STARTED, DownloadStatus.MUXING -> SkyCyan
         DownloadStatus.ENQUEUED -> MaterialTheme.colorScheme.onSurfaceVariant
     }
@@ -1117,6 +1202,18 @@ private fun DownloadTaskCard(
                         DownloadStatus.ENQUEUED,
                         DownloadStatus.STARTED,
                         DownloadStatus.MUXING -> {
+                            IconButton(onClick = onPause, modifier = Modifier.size(34.dp)) {
+                                Icon(Icons.Rounded.Pause, contentDescription = "Pause", tint = WarningSky, modifier = Modifier.size(20.dp))
+                            }
+                            IconButton(onClick = onCancel, modifier = Modifier.size(34.dp)) {
+                                Icon(Icons.Rounded.Cancel, contentDescription = "Cancel", tint = ErrorRed, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                        DownloadStatus.PAUSED,
+                        DownloadStatus.WAITING_WIFI -> {
+                            IconButton(onClick = onResume, modifier = Modifier.size(34.dp)) {
+                                Icon(Icons.Rounded.PlayArrow, contentDescription = "Resume", tint = SuccessGreen, modifier = Modifier.size(22.dp))
+                            }
                             IconButton(onClick = onCancel, modifier = Modifier.size(34.dp)) {
                                 Icon(Icons.Rounded.Cancel, contentDescription = "Cancel", tint = ErrorRed, modifier = Modifier.size(20.dp))
                             }
@@ -1134,6 +1231,9 @@ private fun DownloadTaskCard(
                                 }
                                 IconButton(onClick = onShare, modifier = Modifier.size(34.dp)) {
                                     Icon(Icons.Rounded.Share, contentDescription = "Share", tint = SkyCyan, modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(onClick = onMoveToVault, modifier = Modifier.size(34.dp)) {
+                                    Icon(Icons.Rounded.Lock, contentDescription = "Move to Private Vault", tint = CrimsonAccent, modifier = Modifier.size(18.dp))
                                 }
                             }
                             IconButton(onClick = onRemove, modifier = Modifier.size(34.dp)) {

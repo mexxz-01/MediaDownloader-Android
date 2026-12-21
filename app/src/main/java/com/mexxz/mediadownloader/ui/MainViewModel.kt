@@ -7,23 +7,30 @@ import com.mexxz.mediadownloader.MediaDownloaderApp
 import com.mexxz.mediadownloader.core.AppSettings
 import com.mexxz.mediadownloader.core.AppUpdateInfo
 import com.mexxz.mediadownloader.core.AppUpdater
+import com.mexxz.mediadownloader.core.BrowserBookmark
+import com.mexxz.mediadownloader.core.BrowserHistoryItem
 import com.mexxz.mediadownloader.core.CrashReport
 import com.mexxz.mediadownloader.core.CrashReporter
 import com.mexxz.mediadownloader.core.DownloadContainer
+import com.mexxz.mediadownloader.core.DownloadStatus
 import com.mexxz.mediadownloader.core.DownloadTask
 import com.mexxz.mediadownloader.core.FileNameTemplate
 import com.mexxz.mediadownloader.core.HistoryItem
+import com.mexxz.mediadownloader.core.MediaStorageHelper
 import com.mexxz.mediadownloader.core.PlatformTarget
 import com.mexxz.mediadownloader.core.QueryResolver
 import com.mexxz.mediadownloader.core.QueryResult
 import com.mexxz.mediadownloader.core.QueryResultKind
+import com.mexxz.mediadownloader.core.SearchEngine
 import com.mexxz.mediadownloader.core.ThemeMode
+import com.mexxz.mediadownloader.core.VaultMediaItem
 import com.mexxz.mediadownloader.core.VideoDownloadDetails
 import com.mexxz.mediadownloader.core.VideoDownloadOption
 import com.mexxz.mediadownloader.core.VideoDownloadResolver
 import com.mexxz.mediadownloader.core.VideoItem
 import com.mexxz.mediadownloader.core.VideoQualityPreference
 import com.mexxz.mediadownloader.core.formatBytes
+import android.net.Uri
 import com.mexxz.mediadownloader.download.DownloadForegroundService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -37,6 +44,8 @@ sealed interface ActiveDialog {
     data class MultipleSetup(val result: QueryResult) : ActiveDialog
     data object Settings : ActiveDialog
     data object AuthSetup : ActiveDialog
+    data object PrivateVault : ActiveDialog
+    data class ImagePreview(val uriString: String, val title: String) : ActiveDialog
 }
 
 data class PermissionHealth(
@@ -77,12 +86,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as MediaDownloaderApp
     private val settingsRepo = app.settingsRepository
     private val historyRepo = app.historyRepository
+    private val browserDataRepo = app.browserDataRepository
+    private val vaultRepo = app.privateVaultRepository
     private val downloadManager = app.downloadManager
     val httpClient = app.downloader.client
 
     val settings: StateFlow<AppSettings> = settingsRepo.settings
     val tasks: StateFlow<List<DownloadTask>> = downloadManager.tasks
     val history: StateFlow<List<HistoryItem>> = historyRepo.history
+    val bookmarks: StateFlow<List<BrowserBookmark>> = browserDataRepo.bookmarks
+    val browserHistory: StateFlow<List<BrowserHistoryItem>> = browserDataRepo.history
+    val vaultItems: StateFlow<List<VaultMediaItem>> = vaultRepo.items
 
     private val _uiState = MutableStateFlow(
         MainUiState(pendingCrashReport = CrashReporter.getPendingCrash(application))
@@ -499,6 +513,164 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateDefaultMetadata(enabled: Boolean) {
         settingsRepo.update { it.copy(shouldInjectMetadata = enabled) }
+    }
+
+    fun updateWifiOnly(enabled: Boolean) {
+        settingsRepo.update { it.copy(wifiOnly = enabled) }
+        if (!enabled) downloadManager.resumeAll()
+    }
+
+    fun updateDownloadSubfolder(folder: String) {
+        settingsRepo.update { it.copy(downloadSubfolder = folder) }
+    }
+
+    fun updateSearchEngine(engine: SearchEngine) {
+        settingsRepo.update { it.copy(searchEngine = engine) }
+    }
+
+    fun updateDesktopModeDefault(enabled: Boolean) {
+        settingsRepo.update { it.copy(desktopModeDefault = enabled) }
+    }
+
+    fun pauseTask(taskId: String) = downloadManager.pause(taskId)
+    fun resumeTask(taskId: String) = downloadManager.resume(taskId)
+    fun pauseAllDownloads() = downloadManager.pauseAll()
+    fun resumeAllDownloads() = downloadManager.resumeAll()
+
+    fun openPrivateVault() {
+        _uiState.update { it.copy(activeDialog = ActiveDialog.PrivateVault) }
+    }
+
+    fun openImagePreview(uriString: String, title: String) {
+        _uiState.update { it.copy(activeDialog = ActiveDialog.ImagePreview(uriString, title)) }
+    }
+
+    fun addBookmark(title: String, url: String, category: String = "Saved"): Boolean =
+        browserDataRepo.addBookmark(title, url, category)
+
+    fun removeBookmark(url: String) = browserDataRepo.removeBookmark(url)
+    fun recordBrowserVisit(title: String, url: String) = browserDataRepo.recordVisit(title, url)
+    fun removeBrowserHistoryItem(id: String) = browserDataRepo.removeHistoryItem(id)
+    fun clearBrowserHistory() = browserDataRepo.clearHistory()
+
+    fun setVaultPin(pin: String) {
+        settingsRepo.update { it.copy(vaultPinHash = vaultRepo.hashPin(pin)) }
+    }
+
+    fun verifyVaultPin(pin: String): Boolean =
+        vaultRepo.verifyPin(pin, settings.value.vaultPinHash)
+
+    fun clearVaultPin() {
+        settingsRepo.update { it.copy(vaultPinHash = "") }
+    }
+
+    fun moveTaskToVault(task: DownloadTask) {
+        val uri = task.outputUriString ?: run {
+            _uiState.update { it.copy(errorMessage = "File not available to lock.") }
+            return
+        }
+        viewModelScope.launch {
+            vaultRepo.moveIntoVault(
+                sourceUriString = uri,
+                title = task.video.title,
+                displayFileName = task.fileName,
+                mimeType = task.container.mimeType,
+                deleteOriginal = true
+            ).onSuccess {
+                _uiState.update { it.copy(statusBanner = "Moved to Private Vault") }
+            }.onFailure { err ->
+                _uiState.update { it.copy(errorMessage = "Could not lock file: ${err.message}") }
+            }
+        }
+    }
+
+    fun moveHistoryToVault(item: HistoryItem) {
+        val uri = item.outputUriString ?: run {
+            _uiState.update { it.copy(errorMessage = "File not available to lock.") }
+            return
+        }
+        viewModelScope.launch {
+            vaultRepo.moveIntoVault(
+                sourceUriString = uri,
+                title = item.video.title,
+                displayFileName = item.fileName,
+                mimeType = item.container.mimeType,
+                deleteOriginal = true
+            ).onSuccess {
+                historyRepo.remove(item.id)
+                _uiState.update { it.copy(statusBanner = "Moved to Private Vault") }
+            }.onFailure { err ->
+                _uiState.update { it.copy(errorMessage = "Could not lock file: ${err.message}") }
+            }
+        }
+    }
+
+    fun unlockVaultItem(item: VaultMediaItem) {
+        viewModelScope.launch {
+            vaultRepo.unlockToDownloads(item, settings.value.downloadSubfolder)
+                .onSuccess { res ->
+                    _uiState.update { it.copy(statusBanner = "Unlocked to ${res.displayPath}") }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(errorMessage = "Unlock failed: ${err.message}") }
+                }
+        }
+    }
+
+    fun deleteVaultItem(item: VaultMediaItem) = vaultRepo.deleteItem(item)
+    fun renameVaultItem(id: String, newTitle: String) = vaultRepo.renameItem(id, newTitle)
+
+    fun playVaultItem(item: VaultMediaItem) {
+        val file = vaultRepo.fileFor(item)
+        if (!file.exists()) {
+            _uiState.update { it.copy(errorMessage = "Vault file missing on disk.") }
+            return
+        }
+        val uriStr = Uri.fromFile(file).toString()
+        if (item.isImage) {
+            openImagePreview(uriStr, item.title)
+        } else {
+            val task = DownloadTask(
+                video = VideoItem(
+                    id = item.id,
+                    url = uriStr,
+                    title = item.title,
+                    author = "Private Vault",
+                    durationSeconds = 0L,
+                    thumbnailUrl = null
+                ),
+                container = if (item.mimeType.startsWith("audio/")) DownloadContainer.M4A else DownloadContainer.MP4,
+                qualityLabel = "Private",
+                fileName = item.fileName,
+                status = DownloadStatus.COMPLETED,
+                progress = 1f,
+                totalBytes = item.sizeBytes,
+                outputUriString = uriStr,
+                outputFilePath = file.absolutePath
+            )
+            _uiState.update { it.copy(activeDialog = null, activePlayerTask = task) }
+        }
+    }
+
+    fun renameHistoryFile(item: HistoryItem, newName: String) {
+        val uri = item.outputUriString ?: return
+        val ext = item.fileName.substringAfterLast('.', "")
+        val finalName = if (ext.isNotBlank() && !newName.endsWith(".$ext", ignoreCase = true)) {
+            "$newName.$ext"
+        } else newName
+        val ok = MediaStorageHelper.renameMedia(app, uri, finalName)
+        if (ok) {
+            historyRepo.record(item.toDownloadTask().copy(fileName = finalName))
+            _uiState.update { it.copy(statusBanner = "Renamed to $finalName") }
+        } else {
+            _uiState.update { it.copy(errorMessage = "Could not rename file.") }
+        }
+    }
+
+    fun deleteHistoryFileAndRecord(item: HistoryItem) {
+        item.outputUriString?.let { MediaStorageHelper.deleteMedia(app, it) }
+        historyRepo.remove(item.id)
+        _uiState.update { it.copy(statusBanner = "Deleted file") }
     }
 
     fun saveYoutubeCookies(cookies: String) {

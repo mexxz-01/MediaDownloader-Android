@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -91,6 +92,7 @@ import com.mexxz.mediadownloader.core.FileNameTemplate
 import com.mexxz.mediadownloader.core.MediaPlatform
 import com.mexxz.mediadownloader.core.MediaStorageHelper
 import com.mexxz.mediadownloader.core.QueryResult
+import com.mexxz.mediadownloader.core.SearchEngine
 import com.mexxz.mediadownloader.core.ThemeMode
 import com.mexxz.mediadownloader.core.VideoDownloadDetails
 import com.mexxz.mediadownloader.core.VideoDownloadOption
@@ -690,12 +692,20 @@ fun SettingsDialog(
     onSkipExistingChange: (Boolean) -> Unit,
     onSubtitlesChange: (Boolean) -> Unit,
     onMetadataChange: (Boolean) -> Unit,
+    onWifiOnlyChange: (Boolean) -> Unit = {},
+    onSubfolderChange: (String) -> Unit = {},
+    onSearchEngineChange: (SearchEngine) -> Unit = {},
+    onDesktopModeChange: (Boolean) -> Unit = {},
+    onOpenVault: () -> Unit = {},
     onOpenAuth: () -> Unit,
     onCheckForUpdates: () -> Unit,
     onReportBug: () -> Unit
 ) {
     var templateDraft by remember(settings.fileNameTemplate) {
         mutableStateOf(settings.fileNameTemplate)
+    }
+    var subfolderDraft by remember(settings.downloadSubfolder) {
+        mutableStateOf(settings.downloadSubfolder)
     }
     var sliderValue by remember(settings.parallelLimit) {
         mutableFloatStateOf(settings.parallelLimit.toFloat())
@@ -820,6 +830,91 @@ fun SettingsDialog(
                 ) {
                     Text("Attach metadata tags", style = MaterialTheme.typography.bodyMedium)
                     Switch(checked = settings.shouldInjectMetadata, onCheckedChange = onMetadataChange)
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Download on Wi-Fi only", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "Pause queued downloads on mobile data",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(checked = settings.wifiOnly, onCheckedChange = onWifiOnlyChange)
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(
+                        value = subfolderDraft,
+                        onValueChange = {
+                            subfolderDraft = it
+                            onSubfolderChange(it)
+                        },
+                        label = { Text("Download subfolder (Downloads/...)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf("mediadownloader", "Videos", "Movies", "Mexxz").forEach { folder ->
+                            FilterChip(
+                                selected = subfolderDraft.equals(folder, ignoreCase = true),
+                                onClick = {
+                                    subfolderDraft = folder
+                                    onSubfolderChange(folder)
+                                },
+                                label = { Text(folder, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
+                }
+
+                Text("Default search engine", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SearchEngine.entries.forEach { engine ->
+                        FilterChip(
+                            selected = settings.searchEngine == engine,
+                            onClick = { onSearchEngineChange(engine) },
+                            label = { Text(engine.label) }
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Browser desktop mode by default", style = MaterialTheme.typography.bodyMedium)
+                    Switch(checked = settings.desktopModeDefault, onCheckedChange = onDesktopModeChange)
+                }
+
+                OutlinedButton(
+                    onClick = onOpenVault,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        if (settings.hasVaultPin) "Private Vault (PIN Locked)"
+                        else "Private Vault (Set PIN)"
+                    )
                 }
 
                 OutlinedButton(

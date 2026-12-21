@@ -20,6 +20,33 @@ enum class MediaPlatform(val label: String) {
     WEB("Web")
 }
 
+enum class SearchEngine(val label: String, val homeUrl: String, private val queryTemplate: String) {
+    GOOGLE("Google", "https://www.google.com", "https://www.google.com/search?q=%s"),
+    DUCKDUCKGO("DuckDuckGo", "https://duckduckgo.com", "https://duckduckgo.com/?q=%s"),
+    BING("Bing", "https://www.bing.com", "https://www.bing.com/search?q=%s"),
+    YAHOO("Yahoo", "https://search.yahoo.com", "https://search.yahoo.com/search?p=%s");
+
+    fun buildSearchUrl(encodedQuery: String): String = queryTemplate.format(encodedQuery)
+}
+
+data class BrowserBookmark(
+    val id: String = UUID.randomUUID().toString(),
+    val title: String,
+    val url: String,
+    val category: String = "General",
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+data class BrowserHistoryItem(
+    val id: String = UUID.randomUUID().toString(),
+    val title: String,
+    val url: String,
+    val visitedAt: Long = System.currentTimeMillis()
+) {
+    val formattedDate: String
+        get() = SimpleDateFormat("MMM d, hh:mm a", Locale.getDefault()).format(Date(visitedAt))
+}
+
 enum class PlatformTarget(val label: String) {
     AUTO("Auto Detect"),
     YOUTUBE("YouTube"),
@@ -153,8 +180,10 @@ data class VideoDownloadDetails(
 
 enum class DownloadStatus(val label: String) {
     ENQUEUED("Enqueued"),
+    WAITING_WIFI("Waiting for Wi-Fi"),
     STARTED("Downloading"),
     MUXING("Muxing"),
+    PAUSED("Paused"),
     COMPLETED("Completed"),
     FAILED("Failed"),
     CANCELED("Canceled")
@@ -190,6 +219,11 @@ data class AppSettings(
     val shouldDownloadSubtitles: Boolean = false,
     val shouldInjectMetadata: Boolean = true,
     val shouldSkipExistingFiles: Boolean = false,
+    val wifiOnly: Boolean = false,
+    val downloadSubfolder: String = "mediadownloader",
+    val searchEngine: SearchEngine = SearchEngine.GOOGLE,
+    val desktopModeDefault: Boolean = false,
+    val vaultPinHash: String = "",
     val youtubeAuthCookies: String = "",
     val tiktokAuthCookies: String = "",
     val instagramAuthCookies: String = "",
@@ -200,6 +234,9 @@ data class AppSettings(
             tiktokAuthCookies.isNotBlank() ||
             instagramAuthCookies.isNotBlank() ||
             facebookAuthCookies.isNotBlank()
+
+    val hasVaultPin: Boolean
+        get() = vaultPinHash.isNotBlank()
 }
 
 object FileNameTemplate {

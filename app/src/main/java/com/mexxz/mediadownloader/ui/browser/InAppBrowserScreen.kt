@@ -46,18 +46,27 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Computer
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
@@ -96,9 +105,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.mexxz.mediadownloader.core.AdBlockEngine
+import com.mexxz.mediadownloader.core.BrowserBookmark
+import com.mexxz.mediadownloader.core.BrowserHistoryItem
 import com.mexxz.mediadownloader.core.DownloadContainer
 import com.mexxz.mediadownloader.core.MediaPlatform
 import com.mexxz.mediadownloader.core.OkHttpNewPipeDownloader
+import com.mexxz.mediadownloader.core.SearchEngine
 import com.mexxz.mediadownloader.core.StreamSource
 import com.mexxz.mediadownloader.core.UniversalWebExtractor
 import com.mexxz.mediadownloader.core.VideoDownloadDetails
@@ -158,6 +170,16 @@ class BrowserTabState(
 fun InAppBrowserScreen(
     initialUrl: String = "https://www.google.com",
     httpClient: OkHttpClient,
+    bookmarks: List<BrowserBookmark> = emptyList(),
+    browserHistory: List<BrowserHistoryItem> = emptyList(),
+    searchEngine: SearchEngine = SearchEngine.GOOGLE,
+    desktopModeDefault: Boolean = false,
+    onAddBookmark: (String, String, String) -> Boolean = { _, _, _ -> false },
+    onRemoveBookmark: (String) -> Unit = {},
+    onRecordVisit: (String, String) -> Unit = { _, _ -> },
+    onRemoveHistoryItem: (String) -> Unit = {},
+    onClearHistory: () -> Unit = {},
+    onSearchEngineChange: (SearchEngine) -> Unit = {},
     onClose: () -> Unit,
     onDownloadDetected: (VideoDownloadDetails) -> Unit,
     onExtractPageUrl: (String) -> Unit
@@ -172,7 +194,13 @@ fun InAppBrowserScreen(
     var blockedCount by remember { mutableIntStateOf(0) }
     var showMediaSheet by remember { mutableStateOf(false) }
     var showTabsSheet by remember { mutableStateOf(false) }
+    var showBookmarksSheet by remember { mutableStateOf(false) }
+    var showHistorySheet by remember { mutableStateOf(false) }
+    var showBrowserMenu by remember { mutableStateOf(false) }
+    var isDesktopMode by remember { mutableStateOf(desktopModeDefault) }
+    var isIncognito by remember { mutableStateOf(false) }
     var isProbingMedia by remember { mutableStateOf(false) }
+    val isCurrentBookmarked = bookmarks.any { it.url.equals(activeTab.currentUrl.trim(), ignoreCase = true) }
 
     // Google live search suggestions state
     var isAddressFocused by remember { mutableStateOf(false) }
@@ -429,7 +457,7 @@ fun InAppBrowserScreen(
             trimmed.startsWith("http://", true) || trimmed.startsWith("https://", true) -> trimmed
             Regex("""^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(/.*)?$""").matches(trimmed) && !trimmed.contains(" ") ->
                 "https://$trimmed"
-            else -> "https://www.google.com/search?q=${URLEncoder.encode(trimmed, "UTF-8")}"
+            else -> searchEngine.buildSearchUrl(URLEncoder.encode(trimmed, "UTF-8"))
         }
         activeTab.webView?.loadUrl(dest)
     }
@@ -660,16 +688,106 @@ fun InAppBrowserScreen(
                             )
                         }
                         IconButton(
-                            onClick = { navigateTo("https://www.google.com") },
+                            onClick = { navigateTo(searchEngine.homeUrl) },
                             modifier = Modifier.size(32.dp)
                         ) {
-                            Icon(Icons.Rounded.Home, contentDescription = "Google Home", tint = SkyCyan, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.Home, contentDescription = "Home", tint = SkyCyan, modifier = Modifier.size(18.dp))
                         }
                         IconButton(
-                            onClick = { openNewTab() },
+                            onClick = {
+                                if (isCurrentBookmarked) {
+                                    onRemoveBookmark(activeTab.currentUrl)
+                                } else {
+                                    onAddBookmark(activeTab.pageTitle, activeTab.currentUrl, "Saved")
+                                }
+                            },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                if (isCurrentBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                                contentDescription = "Bookmark",
+                                tint = if (isCurrentBookmarked) CrimsonAccent else Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = { openNewTab(searchEngine.homeUrl) },
                             modifier = Modifier.size(32.dp)
                         ) {
                             Icon(Icons.Rounded.Add, contentDescription = "New Tab", tint = CrimsonAccent, modifier = Modifier.size(20.dp))
+                        }
+                        Box {
+                            IconButton(
+                                onClick = { showBrowserMenu = true },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.MoreVert,
+                                    contentDescription = "Browser Tools",
+                                    tint = if (isIncognito) CrimsonAccent else Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = showBrowserMenu,
+                                onDismissRequest = { showBrowserMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Bookmarks & Video Sites") },
+                                    leadingIcon = { Icon(Icons.Rounded.Bookmark, null) },
+                                    onClick = { showBrowserMenu = false; showBookmarksSheet = true }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("History (${browserHistory.size})") },
+                                    leadingIcon = { Icon(Icons.Rounded.History, null) },
+                                    onClick = { showBrowserMenu = false; showHistorySheet = true }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (isDesktopMode) "Desktop Site: ON" else "Desktop Site: OFF") },
+                                    leadingIcon = { Icon(Icons.Rounded.Computer, null, tint = if (isDesktopMode) SkyCyan else MaterialTheme.colorScheme.onSurface) },
+                                    onClick = {
+                                        showBrowserMenu = false
+                                        isDesktopMode = !isDesktopMode
+                                        val ua = if (isDesktopMode) {
+                                            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+                                        } else {
+                                            OkHttpNewPipeDownloader.MOBILE_USER_AGENT
+                                        }
+                                        activeTab.webView?.settings?.userAgentString = ua
+                                        activeTab.webView?.reload()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (isIncognito) "Incognito: ON" else "Incognito: OFF") },
+                                    leadingIcon = { Icon(Icons.Rounded.VisibilityOff, null, tint = if (isIncognito) CrimsonAccent else MaterialTheme.colorScheme.onSurface) },
+                                    onClick = {
+                                        showBrowserMenu = false
+                                        isIncognito = !isIncognito
+                                    }
+                                )
+                                HorizontalDivider()
+                                SearchEngine.entries.forEach { engine ->
+                                    DropdownMenuItem(
+                                        text = { Text("Search: ${engine.label}${if (engine == searchEngine) " ✓" else ""}") },
+                                        leadingIcon = { Icon(Icons.Rounded.Search, null, tint = if (engine == searchEngine) SkyCyan else MaterialTheme.colorScheme.onSurfaceVariant) },
+                                        onClick = {
+                                            showBrowserMenu = false
+                                            onSearchEngineChange(engine)
+                                        }
+                                    )
+                                }
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text("Clear Cache & Cookies") },
+                                    leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = MaterialTheme.colorScheme.error) },
+                                    onClick = {
+                                        showBrowserMenu = false
+                                        activeTab.webView?.clearCache(true)
+                                        runCatching { CookieManager.getInstance().removeAllCookies(null) }
+                                        runCatching { CookieManager.getInstance().flush() }
+                                    }
+                                )
+                            }
                         }
 
                         listOf(
@@ -808,6 +926,9 @@ fun InAppBrowserScreen(
                                             if (!url.isNullOrBlank()) {
                                                 tab.currentUrl = url
                                                 tab.urlInput = url
+                                                if (!isIncognito) {
+                                                    onRecordVisit(tab.pageTitle.ifBlank { url }, url)
+                                                }
                                             }
                                             if (shieldsEnabled) {
                                                 view?.evaluateJavascript(AdBlockEngine.cosmeticShieldJs, null)
@@ -852,6 +973,133 @@ fun InAppBrowserScreen(
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 13.sp
                     )
+                }
+            }
+        }
+    }
+
+    if (showBookmarksSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showBookmarksSheet = false },
+            containerColor = Color(0xFF162033),
+            contentColor = Color.White
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Bookmarks & Video Sites", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    TextButton(onClick = {
+                        onAddBookmark(activeTab.pageTitle, activeTab.currentUrl, "Saved")
+                    }) {
+                        Text("+ Save Current", color = SkyCyan)
+                    }
+                }
+                LazyColumn(
+                    modifier = Modifier.heightIn(max = 360.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    itemsIndexed(bookmarks, key = { _, b -> b.id }) { _, b ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color(0xFF1E2B45),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    showBookmarksSheet = false
+                                    navigateTo(b.url)
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.Bookmark, null, tint = SkyCyan, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(b.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp)
+                                    Text(b.url, color = Color.LightGray, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 11.sp)
+                                }
+                                Text(b.category, color = SkyCyan.copy(alpha = 0.85f), fontSize = 10.sp, modifier = Modifier.padding(end = 4.dp))
+                                IconButton(onClick = { onRemoveBookmark(b.url) }, modifier = Modifier.size(28.dp)) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Remove", tint = Color.LightGray, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showHistorySheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showHistorySheet = false },
+            containerColor = Color(0xFF162033),
+            contentColor = Color.White
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Browser History", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    if (browserHistory.isNotEmpty()) {
+                        TextButton(onClick = onClearHistory) {
+                            Text("Clear All", color = CrimsonAccent)
+                        }
+                    }
+                }
+                if (browserHistory.isEmpty()) {
+                    Text("No browsing history yet.", color = Color.LightGray, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 24.dp))
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.heightIn(max = 360.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        itemsIndexed(browserHistory, key = { _, h -> h.id }) { _, h ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color(0xFF1E2B45),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        showHistorySheet = false
+                                        navigateTo(h.url)
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Rounded.History, null, tint = Color.LightGray, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(h.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp)
+                                        Text("${h.formattedDate} • ${h.url}", color = Color.LightGray, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 11.sp)
+                                    }
+                                    IconButton(onClick = { onRemoveHistoryItem(h.id) }, modifier = Modifier.size(28.dp)) {
+                                        Icon(Icons.Rounded.Close, contentDescription = "Delete", tint = Color.LightGray, modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

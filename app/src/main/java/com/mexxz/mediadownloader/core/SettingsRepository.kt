@@ -25,6 +25,15 @@ class SettingsRepository(context: Context) {
         val quality = VideoQualityPreference.entries.firstOrNull { it.name == qualityName }
             ?: VideoQualityPreference.HIGHEST
 
+        val searchName = prefs.getString("search_engine", SearchEngine.GOOGLE.name)
+        val searchEngine = SearchEngine.entries.firstOrNull { it.name == searchName }
+            ?: SearchEngine.GOOGLE
+
+        val safeFolder = (prefs.getString("download_subfolder", "mediadownloader") ?: "mediadownloader")
+            .replace(Regex("""[\\/:*?"<>|]"""), "_")
+            .trim()
+            .ifBlank { "mediadownloader" }
+
         return AppSettings(
             themeMode = theme,
             parallelLimit = prefs.getInt("parallel_limit", 2).coerceIn(1, 5),
@@ -34,6 +43,11 @@ class SettingsRepository(context: Context) {
             shouldDownloadSubtitles = prefs.getBoolean("download_subtitles", false),
             shouldInjectMetadata = prefs.getBoolean("inject_metadata", true),
             shouldSkipExistingFiles = prefs.getBoolean("skip_existing", false),
+            wifiOnly = prefs.getBoolean("wifi_only", false),
+            downloadSubfolder = safeFolder,
+            searchEngine = searchEngine,
+            desktopModeDefault = prefs.getBoolean("desktop_mode_default", false),
+            vaultPinHash = prefs.getString("vault_pin_hash", "") ?: "",
             youtubeAuthCookies = prefs.getString("yt_auth_cookies", "") ?: "",
             tiktokAuthCookies = prefs.getString("tt_auth_cookies", "") ?: "",
             instagramAuthCookies = prefs.getString("ig_auth_cookies", "") ?: "",
@@ -42,9 +56,15 @@ class SettingsRepository(context: Context) {
     }
 
     fun update(transform: (AppSettings) -> AppSettings) {
-        val updated = transform(_settings.value).let {
-            it.copy(parallelLimit = it.parallelLimit.coerceIn(1, 5))
-        }
+        val raw = transform(_settings.value)
+        val safeFolder = raw.downloadSubfolder
+            .replace(Regex("""[\\/:*?"<>|]"""), "_")
+            .trim()
+            .ifBlank { "mediadownloader" }
+        val updated = raw.copy(
+            parallelLimit = raw.parallelLimit.coerceIn(1, 5),
+            downloadSubfolder = safeFolder
+        )
         _settings.value = updated
         prefs.edit()
             .putString("theme_mode", updated.themeMode.name)
@@ -55,6 +75,11 @@ class SettingsRepository(context: Context) {
             .putBoolean("download_subtitles", updated.shouldDownloadSubtitles)
             .putBoolean("inject_metadata", updated.shouldInjectMetadata)
             .putBoolean("skip_existing", updated.shouldSkipExistingFiles)
+            .putBoolean("wifi_only", updated.wifiOnly)
+            .putString("download_subfolder", updated.downloadSubfolder)
+            .putString("search_engine", updated.searchEngine.name)
+            .putBoolean("desktop_mode_default", updated.desktopModeDefault)
+            .putString("vault_pin_hash", updated.vaultPinHash)
             .putString("yt_auth_cookies", updated.youtubeAuthCookies)
             .putString("tt_auth_cookies", updated.tiktokAuthCookies)
             .putString("ig_auth_cookies", updated.instagramAuthCookies)
