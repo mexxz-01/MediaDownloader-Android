@@ -52,9 +52,14 @@ import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -117,6 +122,9 @@ import com.mexxz.mediadownloader.core.BrowserHistoryItem
 import com.mexxz.mediadownloader.core.SearchEngine
 import com.mexxz.mediadownloader.core.VaultMediaItem
 import com.mexxz.mediadownloader.ui.browser.InAppBrowserScreen
+import com.mexxz.mediadownloader.ui.components.ClassicEmbeddedVaultTab
+import com.mexxz.mediadownloader.ui.components.ClassicFilesManagerTab
+import com.mexxz.mediadownloader.ui.components.ClassicHomeStartPage
 import com.mexxz.mediadownloader.ui.components.ImagePreviewDialog
 import com.mexxz.mediadownloader.ui.components.PrivateVaultDialog
 import com.mexxz.mediadownloader.ui.components.AuthSetupDialog
@@ -244,7 +252,7 @@ fun MainScreen(
     onExitApp: () -> Unit
 ) {
     val context = LocalContext.current
-    var activeTab by rememberSaveable { mutableStateOf("queue") }
+    var activeTab by rememberSaveable { mutableStateOf("home") }
 
     var showOpeningSplash by rememberSaveable { mutableStateOf(true) }
     val logoScale = remember { Animatable(0.76f) }
@@ -623,6 +631,13 @@ fun MainScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TabPillButton(
+                        icon = Icons.Rounded.Home,
+                        label = "Home",
+                        selected = activeTab == "home",
+                        onClick = { activeTab = "home" },
+                        modifier = Modifier.weight(1f)
+                    )
+                    TabPillButton(
                         icon = Icons.Rounded.Download,
                         label = "Queue (${tasks.size})",
                         selected = activeTab == "queue",
@@ -630,15 +645,48 @@ fun MainScreen(
                         modifier = Modifier.weight(1f)
                     )
                     TabPillButton(
-                        icon = Icons.Rounded.History,
-                        label = "History (${history.size})",
+                        icon = Icons.Rounded.Folder,
+                        label = "Files (${history.size})",
                         selected = activeTab == "history",
                         onClick = { activeTab = "history" },
                         modifier = Modifier.weight(1f)
                     )
+                    TabPillButton(
+                        icon = Icons.Rounded.Lock,
+                        label = "Vault",
+                        selected = activeTab == "vault",
+                        onClick = { activeTab = "vault" },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
 
-                if (activeTab == "queue") {
+                if (activeTab == "home") {
+                    ClassicHomeStartPage(
+                        query = uiState.query,
+                        isResolving = uiState.isResolving,
+                        bookmarks = bookmarks,
+                        recentHistory = browserHistory,
+                        onQueryChange = onQueryChange,
+                        onSubmitQuery = onSubmitQuery,
+                        onOpenUrlInBrowser = { url -> onOpenBrowser(url) },
+                        onAddBookmark = onAddBookmark,
+                        onOpenVault = { activeTab = "vault" },
+                        modifier = Modifier.weight(1f)
+                    )
+                } else if (activeTab == "vault") {
+                    ClassicEmbeddedVaultTab(
+                        hasPin = settings.hasVaultPin,
+                        items = vaultItems,
+                        onSetPin = onSetVaultPin,
+                        onVerifyPin = onVerifyVaultPin,
+                        onClearPin = onClearVaultPin,
+                        onPlay = onPlayVaultItem,
+                        onUnlock = onUnlockVaultItem,
+                        onRename = onRenameVaultItem,
+                        onDelete = onDeleteVaultItem,
+                        modifier = Modifier.weight(1f)
+                    )
+                } else if (activeTab == "queue") {
                     if (tasks.isNotEmpty()) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -733,24 +781,17 @@ fun MainScreen(
                         }
                     }
 
-                    if (history.isEmpty()) {
-                        EmptyHistoryCard(modifier = Modifier.weight(1f))
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(bottom = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            items(history, key = { it.id }) { item ->
-                                HistoryItemCard(
-                                    item = item,
-                                    onPlay = { onPlayHistoryItem(item) },
-                                    onShare = { onShareHistoryItem(item) },
-                                    onRedownload = { onRedownloadHistoryItem(item) },
-                                    onDelete = { onDeleteHistoryItem(item.id) }
-                                )
-                            }
-                        }
+                    if (activeTab == "history") {
+                        ClassicFilesManagerTab(
+                            history = history,
+                            onPlay = onPlayHistoryItem,
+                            onShare = onShareHistoryItem,
+                            onRedownload = onRedownloadHistoryItem,
+                            onMoveToVault = onMoveHistoryToVault,
+                            onDelete = onDeleteHistoryItem,
+                            onClearAll = onClearHistory,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
             }
