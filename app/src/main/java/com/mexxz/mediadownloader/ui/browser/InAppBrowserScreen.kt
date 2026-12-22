@@ -1125,8 +1125,10 @@ fun InAppBrowserScreen(
             ) {
                 Icon(Icons.Rounded.Download, contentDescription = "Download Media")
                 AnimatedVisibility(visible = activeTab.detectedMedia.isNotEmpty(), enter = fadeIn(), exit = fadeOut()) {
+                    val topH = activeTab.detectedMedia.maxOfOrNull { it.height } ?: 0
                     Text(
-                        text = "Media (${activeTab.detectedMedia.size})",
+                        text = if (topH > 0) "${topH}p (${activeTab.detectedMedia.size})"
+                        else "Media (${activeTab.detectedMedia.size})",
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 13.sp
                     )
@@ -1517,17 +1519,34 @@ fun InAppBrowserScreen(
 
     // Media Sniffer Bottom Sheet
     if (showMediaSheet) {
+        var mediaFilter by remember { mutableStateOf("All") }
+        val sortedMedia = remember(activeTab.detectedMedia.size, activeTab.detectedMedia.toList(), mediaFilter) {
+            val base = activeTab.detectedMedia
+                .sortedWith(compareByDescending<SniffedBrowserMedia> { it.height }.thenByDescending { it.contentLength })
+            when (mediaFilter) {
+                "HD" -> base.filter { it.height >= 720 }
+                "HLS" -> base.filter { it.isHls }
+                "MP4" -> base.filter { !it.isHls }
+                else -> base
+            }
+        }
+        val bestStream = remember(activeTab.detectedMedia.size, activeTab.detectedMedia.toList()) {
+            activeTab.detectedMedia.maxWithOrNull(
+                compareBy<SniffedBrowserMedia> { it.height }.thenBy { it.contentLength }
+            )
+        }
+
         ModalBottomSheet(
             onDismissRequest = { showMediaSheet = false },
-            containerColor = Color(0xFF162033),
+            containerColor = Color(0xFF10192B),
             contentColor = Color.White
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 8.dp)
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
                     .navigationBarsPadding(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1536,22 +1555,68 @@ fun InAppBrowserScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Detected Media (${activeTab.detectedMedia.size})",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                            text = if (activeTab.detectedMedia.isEmpty()) "Download Media"
+                            else "Ready to Download (${activeTab.detectedMedia.size})",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold)
                         )
                         Text(
-                            text = activeTab.pageTitle,
+                            text = if (isProbingMedia) "Checking file sizes & qualities..."
+                            else activeTab.pageTitle.ifBlank { activeTab.currentUrl },
                             style = MaterialTheme.typography.labelSmall,
-                            color = SkyCyan,
+                            color = if (isProbingMedia) SuccessGreen else SkyCyan,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    if (isProbingMedia) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp,
-                            color = SkyCyan
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (isProbingMedia) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = SkyCyan
+                            )
+                        }
+                        if (activeTab.detectedMedia.isNotEmpty()) {
+                            IconButton(
+                                onClick = {
+                                    activeTab.detectedMedia.clear()
+                                    synchronized(activeTab.seenUrls) { activeTab.seenUrls.clear() }
+                                },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(Icons.Rounded.Delete, contentDescription = "Clear list", tint = Color(0xFF94A3B8), modifier = Modifier.size(18.dp))
+                            }
+                        }
+                        IconButton(
+                            onClick = { scanDomForVideos(activeTab, activeTab.webView, activeTab.currentUrl) },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = "Re-scan page", tint = SkyCyan, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+
+                if (bestStream != null) {
+                    val bestSize = if (bestStream.contentLength > 0L) " • ${formatBytes(bestStream.contentLength)}" else ""
+                    Button(
+                        onClick = {
+                            showMediaSheet = false
+                            val details = buildDetailsFromSniffed(bestStream, activeTab.currentUrl, activeTab.pageTitle)
+                            onDownloadDetected(details)
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = CrimsonAccent, contentColor = Color.White),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                    ) {
+                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Download Best (${if (bestStream.height > 0) "${bestStream.height}p" else bestStream.formatExt.uppercase()}$bestSize)",
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -1561,104 +1626,182 @@ fun InAppBrowserScreen(
                         showMediaSheet = false
                         onExtractPageUrl(activeTab.currentUrl)
                     },
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(Icons.Rounded.Movie, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.Movie, contentDescription = null, modifier = Modifier.size(18.dp), tint = SkyCyan)
                     Spacer(Modifier.width(8.dp))
-                    Text("Extract Current Page (YT / TikTok / FB / Web)")
+                    Text("Smart Extract Page (YT / TikTok / IG / FB / Web)", color = Color.White, fontSize = 12.sp)
                 }
 
                 if (activeTab.detectedMedia.isEmpty()) {
-                    Text(
-                        text = "No direct video stream intercepted yet. Tap Play on the video in the browser for 1 second, then tap this button again!",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFFCBD5E1),
-                        modifier = Modifier.padding(vertical = 8.dp)
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color(0xFF1A263D),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(Icons.Rounded.Movie, contentDescription = null, tint = SkyCyan, modifier = Modifier.size(30.dp))
+                            Text("No streams intercepted yet", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 13.sp)
+                            Text(
+                                text = "Press Play on the video for 1 second, or tap Smart Extract Page above.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF94A3B8)
+                            )
+                        }
+                    }
                 } else {
-                    LazyColumn(
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 320.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        itemsIndexed(activeTab.detectedMedia) { idx, item ->
-                            val sizeLabel = if (item.contentLength > 0L) formatBytes(item.contentLength) else null
-                            val bwLabel = if (item.bitrateBps > 0) "${item.bitrateBps / 1000} kbps" else null
-                            val durLabel = if (item.durationSeconds > 0L) {
-                                val m = item.durationSeconds / 60
-                                val s = item.durationSeconds % 60
-                                String.format(Locale.US, "%d:%02d", m, s)
-                            } else null
+                        listOf("All", "HD", "HLS", "MP4").forEach { f ->
+                            FilterChip(
+                                selected = mediaFilter == f,
+                                onClick = { mediaFilter = f },
+                                label = { Text(f, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+                            )
+                        }
+                    }
 
-                            val detailLine = listOfNotNull(
-                                item.qualityLabel,
-                                sizeLabel,
-                                bwLabel,
-                                durLabel
-                            ).joinToString(" • ")
+                    if (sortedMedia.isEmpty()) {
+                        Text(
+                            "No $mediaFilter streams found. Switch filter to All.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF94A3B8),
+                            modifier = Modifier.padding(vertical = 14.dp)
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 330.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            itemsIndexed(sortedMedia) { idx, item ->
+                                val isBest = bestStream?.url == item.url
+                                val resLabel = when {
+                                    item.height >= 2160 -> "4K"
+                                    item.height >= 1440 -> "2K"
+                                    item.height > 0 -> "${item.height}p"
+                                    item.isHls -> "HLS"
+                                    else -> "MP4"
+                                }
+                                val resColor = when {
+                                    item.height >= 1080 -> SuccessGreen
+                                    item.height >= 720 -> SkyCyan
+                                    else -> Color(0xFF94A3B8)
+                                }
+                                val sizeLabel = if (item.contentLength > 0L) formatBytes(item.contentLength) else "Stream"
+                                val bwLabel = if (item.bitrateBps > 0) "${item.bitrateBps / 1000} kbps" else null
+                                val durLabel = if (item.durationSeconds > 0L) {
+                                    String.format(Locale.US, "%d:%02d", item.durationSeconds / 60, item.durationSeconds % 60)
+                                } else null
 
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = Color(0xFF21304C),
-                                border = BorderStroke(1.dp, SkyCyan.copy(alpha = 0.35f)),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (isBest) Color(0xFF1D3148) else Color(0xFF18243A),
+                                    border = BorderStroke(
+                                        width = if (isBest) 1.4.dp else 1.dp,
+                                        color = if (isBest) SuccessGreen.copy(alpha = 0.7f) else SkyCyan.copy(alpha = 0.25f)
+                                    ),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                                    ) {
-                                        Text(
-                                            text = item.title.ifBlank { "Video #${idx + 1}" },
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = Color.White,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = detailLine,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = SkyCyan,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = item.url,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = Color(0xFF94A3B8),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    Spacer(Modifier.width(10.dp))
-                                    Button(
-                                        onClick = {
+                                        .clickable {
                                             showMediaSheet = false
                                             val details = buildDetailsFromSniffed(item, activeTab.currentUrl, activeTab.pageTitle)
                                             onDownloadDetected(details)
-                                        },
-                                        colors = ButtonDefaults.buttonColors(containerColor = CrimsonAccent)
+                                        }
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(11.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Save")
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = resColor.copy(alpha = 0.16f),
+                                            border = BorderStroke(1.dp, resColor.copy(alpha = 0.5f)),
+                                            modifier = Modifier.width(56.dp)
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(vertical = 8.dp),
+                                                horizontalAlignment = Alignment.CenterHorizontally
+                                            ) {
+                                                Text(resLabel, color = resColor, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                                                Text(
+                                                    item.formatExt.uppercase(Locale.US),
+                                                    color = Color(0xFFCBD5E1),
+                                                    fontSize = 9.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                        }
+
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Text(
+                                                    text = item.title.ifBlank { "Video #${idx + 1}" },
+                                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                                    color = Color.White,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false)
+                                                )
+                                                if (isBest) {
+                                                    Surface(shape = RoundedCornerShape(4.dp), color = SuccessGreen.copy(alpha = 0.22f)) {
+                                                        Text(
+                                                            "BEST",
+                                                            color = SuccessGreen,
+                                                            fontSize = 9.sp,
+                                                            fontWeight = FontWeight.ExtraBold,
+                                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            Text(
+                                                text = listOfNotNull(sizeLabel, bwLabel, durLabel).joinToString(" • "),
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                color = SkyCyan,
+                                                maxLines = 1
+                                            )
+                                        }
+
+                                        IconButton(
+                                            onClick = { copyToClipboard("Stream URL", item.url) },
+                                            modifier = Modifier.size(32.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy URL", tint = Color(0xFF94A3B8), modifier = Modifier.size(16.dp))
+                                        }
+
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = CrimsonAccent,
+                                            modifier = Modifier.size(36.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(Icons.Rounded.Download, contentDescription = "Download", tint = Color.White, modifier = Modifier.size(18.dp))
+                                            }
+                                        }
                                     }
                                 }
-                            }
-                            if (idx < activeTab.detectedMedia.lastIndex) {
-                                HorizontalDivider(color = Color.Transparent, modifier = Modifier.height(2.dp))
                             }
                         }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
             }
         }
     }
