@@ -392,7 +392,9 @@ class DownloadManager(
                         destFile = outputTempFile
                     ) { downloaded, total, speedBps ->
                         val frac = if (total > 0) (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 0.96f) else 0.5f
+                        val etaSec = if (total > downloaded && speedBps > 0L) (total - downloaded) / speedBps else -1L
                         val speedStr = if (speedBps > 0) "${formatBytes(speedBps)}/s • " else ""
+                        val etaStr = if (etaSec >= 0L) " • ETA ${formatEta(etaSec)}" else ""
                         val sizeStr = if (total > 0) "${formatBytes(downloaded)} / ${formatBytes(total)}" else formatBytes(downloaded)
                         updateTask(taskId) {
                             it.copy(
@@ -400,7 +402,9 @@ class DownloadManager(
                                 progress = frac,
                                 downloadedBytes = downloaded,
                                 totalBytes = if (total > 0) total else it.totalBytes,
-                                statusDetail = "$speedStr$sizeStr"
+                                speedBytesPerSec = speedBps,
+                                etaSeconds = etaSec,
+                                statusDetail = "$speedStr$sizeStr$etaStr"
                             )
                         }
                     }
@@ -432,7 +436,9 @@ class DownloadManager(
                     val total = if (estTotal > 0L) estTotal else done.coerceAtLeast(1L)
                     val frac = (done.toFloat() / total.toFloat()).coerceIn(0.02f, 0.88f)
                     val spd = vSpeed.get() + aSpeed.get()
+                    val etaSec = if (estTotal > done && spd > 0L) (estTotal - done) / spd else -1L
                     val speedStr = if (spd > 0L) "${formatBytes(spd)}/s • " else ""
+                    val etaStr = if (etaSec >= 0L) " • ETA ${formatEta(etaSec)}" else ""
                     val sizeStr = if (estTotal > 0L) "${formatBytes(done)} / ${formatBytes(estTotal)}" else formatBytes(done)
 
                     updateTask(taskId) {
@@ -441,7 +447,9 @@ class DownloadManager(
                             progress = frac,
                             downloadedBytes = done,
                             totalBytes = if (estTotal > 0L) estTotal else done,
-                            statusDetail = "$speedStr$sizeStr"
+                            speedBytesPerSec = spd,
+                            etaSeconds = etaSec,
+                            statusDetail = "$speedStr$sizeStr$etaStr"
                         )
                     }
                 }
@@ -744,26 +752,42 @@ class DownloadManager(
         const val CHUNK_THREADS = 16
     }
 
+    private fun formatEta(seconds: Long): String {
+        if (seconds < 0L) return "--"
+        val h = seconds / 3600
+        val m = (seconds % 3600) / 60
+        val s = seconds % 60
+        return if (h > 0) String.format("%d:%02d:%02d", h, m, s)
+        else String.format("%d:%02d", m, s)
+    }
+
     private suspend fun downloadSingleStream(
         url: String,
         headers: Map<String, String>,
         destFile: File,
         onProgress: ((downloaded: Long, total: Long, speedBytesPerSec: Long) -> Unit)?
     ) {
-        val req = Request.Builder()
+        val existingBytes = if (destFile.exists()) destFile.length().coerceAtLeast(0L) else 0L
+        val reqBuilder = Request.Builder()
             .url(url)
             .applyHeaders(headers)
-            .build()
-        httpClient.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) error("HTTP ${resp.code} while downloading")
+        if (existingBytes > 0L) {
+            reqBuilder.header("Range", "bytes=$existingBytes-")
+        }
+        httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+            val isResumed = resp.code == 206 && existingBytes > 0L
+            if (!resp.isSuccessful && resp.code != 206) {
+                error("HTTP ${resp.code} while downloading")
+            }
             val body = resp.body ?: error("Empty response body")
-            val total = body.contentLength()
-            var downloaded = 0L
+            val contentLen = body.contentLength()
+            val total = if (isResumed && contentLen > 0L) existingBytes + contentLen else contentLen
+            var downloaded = if (isResumed) existingBytes else 0L
             val startMs = System.currentTimeMillis()
             var lastUiTick = startMs
-            var lastBytes = 0L
+            var lastBytes = downloaded
             val buffer = ByteArray(128 * 1024)
-            FileOutputStream(destFile, false).use { out ->
+            FileOutputStream(destFile, isResumed).use { out ->
                 body.byteStream().use { input ->
                     while (true) {
                         coroutineContext.ensureActive()

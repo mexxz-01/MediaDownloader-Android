@@ -105,6 +105,8 @@ class MainActivity : ComponentActivity() {
                     onSubfolderChange = viewModel::updateDownloadSubfolder,
                     onSearchEngineChange = viewModel::updateSearchEngine,
                     onDesktopModeChange = viewModel::updateDesktopModeDefault,
+                    onToggleAdBlockHost = viewModel::toggleAdBlockWhitelist,
+                    onCleanCache = viewModel::cleanAppCache,
                     onSetVaultPin = viewModel::setVaultPin,
                     onVerifyVaultPin = viewModel::verifyVaultPin,
                     onClearVaultPin = viewModel::clearVaultPin,

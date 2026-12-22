@@ -580,10 +580,53 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearVaultPin() {
         vaultRepo.wipeAll()
-        settingsRepo.update { it.copy(vaultPinHash = "", vaultFailedAttempts = 0) }
+        settingsRepo.update { it.copy(vaultPinHash = "", decoyVaultPinHash = "", vaultFailedAttempts = 0) }
         _uiState.update {
             it.copy(statusBanner = "PIN reset. Private Vault wiped.")
         }
+    }
+
+    fun setDecoyVaultPin(pin: String) {
+        settingsRepo.update {
+            it.copy(decoyVaultPinHash = if (pin.isBlank()) "" else vaultRepo.hashPin(pin))
+        }
+    }
+
+    fun isDecoyVaultPin(pin: String): Boolean {
+        val hash = settings.value.decoyVaultPinHash
+        return hash.isNotBlank() && vaultRepo.verifyPin(pin, hash)
+    }
+
+    fun toggleAdBlockWhitelist(host: String) {
+        val clean = host.trim().lowercase().removePrefix("www.")
+        if (clean.isBlank()) return
+        settingsRepo.update { current ->
+            val updated = if (current.adBlockWhitelist.contains(clean)) {
+                current.adBlockWhitelist - clean
+            } else {
+                current.adBlockWhitelist + clean
+            }
+            current.copy(adBlockWhitelist = updated)
+        }
+    }
+
+    fun getStorageStats(): Pair<Long, Long> {
+        fun dirSize(dir: File?): Long {
+            if (dir == null || !dir.exists()) return 0L
+            return runCatching {
+                dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+            }.getOrDefault(0L)
+        }
+        val cacheBytes = dirSize(app.cacheDir)
+        val vaultBytes = dirSize(File(app.filesDir, "private_vault"))
+        return cacheBytes to vaultBytes
+    }
+
+    fun cleanAppCache() {
+        runCatching {
+            app.cacheDir.listFiles()?.forEach { f -> f.deleteRecursively() }
+        }
+        _uiState.update { it.copy(statusBanner = "App cache cleaned!") }
     }
 
     fun moveTaskToVault(task: DownloadTask) {

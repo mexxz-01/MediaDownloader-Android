@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Email
@@ -697,6 +698,7 @@ fun SettingsDialog(
     onSearchEngineChange: (SearchEngine) -> Unit = {},
     onDesktopModeChange: (Boolean) -> Unit = {},
     onOpenVault: () -> Unit = {},
+    onCleanCache: () -> Unit = {},
     onOpenAuth: () -> Unit,
     onCheckForUpdates: () -> Unit,
     onReportBug: () -> Unit
@@ -899,6 +901,19 @@ fun SettingsDialog(
                 ) {
                     Text("Browser desktop mode by default", style = MaterialTheme.typography.bodyMedium)
                     Switch(checked = settings.desktopModeDefault, onCheckedChange = onDesktopModeChange)
+                }
+
+                OutlinedButton(
+                    onClick = onCleanCache,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteSweep,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Clean App Cache")
                 }
 
                 OutlinedButton(

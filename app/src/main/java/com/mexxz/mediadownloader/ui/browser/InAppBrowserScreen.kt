@@ -10,6 +10,8 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
+import android.print.PrintAttributes
+import android.print.PrintManager
 import android.widget.Toast
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
@@ -204,6 +206,8 @@ fun InAppBrowserScreen(
     onRemoveHistoryItem: (String) -> Unit = {},
     onClearHistory: () -> Unit = {},
     onSearchEngineChange: (SearchEngine) -> Unit = {},
+    adBlockWhitelist: Set<String> = emptySet(),
+    onToggleAdBlockHost: (String) -> Unit = {},
     onClose: () -> Unit,
     onDownloadDetected: (VideoDownloadDetails) -> Unit,
     onExtractPageUrl: (String) -> Unit
@@ -223,11 +227,44 @@ fun InAppBrowserScreen(
     var showBookmarksSheet by remember { mutableStateOf(false) }
     var showHistorySheet by remember { mutableStateOf(false) }
     var showBrowserMenu by remember { mutableStateOf(false) }
+    var showFindBar by remember { mutableStateOf(false) }
+    var findQuery by remember { mutableStateOf("") }
     var contextTarget by remember { mutableStateOf<BrowserContextTarget?>(null) }
     var isDesktopMode by remember { mutableStateOf(desktopModeDefault) }
     var isIncognito by remember { mutableStateOf(false) }
     var isProbingMedia by remember { mutableStateOf(false) }
     val isCurrentBookmarked = bookmarks.any { it.url.equals(activeTab.currentUrl.trim(), ignoreCase = true) }
+    val currentHost = runCatching { Uri.parse(activeTab.currentUrl).host?.lowercase()?.removePrefix("www.") }.getOrNull().orEmpty()
+    val isSiteWhitelisted = currentHost.isNotBlank() && adBlockWhitelist.contains(currentHost)
+    val effectiveShields = shieldsEnabled && !isSiteWhitelisted
+
+    fun printCurrentPageToPdf() {
+        val wv = activeTab.webView ?: return
+        runCatching {
+            val pm = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return
+            val jobName = (activeTab.pageTitle.ifBlank { "WebPage" }).take(40)
+            val adapter = wv.createPrintDocumentAdapter(jobName)
+            pm.print(jobName, adapter, PrintAttributes.Builder().build())
+        }.onFailure {
+            Toast.makeText(context, "PDF export unavailable on this device", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun activateReaderMode() {
+        val js = """
+            (function(){
+                var el = document.querySelector('article') || document.querySelector('main') || document.body;
+                var txt = el ? el.innerHTML : '';
+                if (!txt) return;
+                document.body.innerHTML = '<div style="max-width:720px;margin:0 auto;padding:24px 18px;background:#0f172a;color:#e2e8f0;font-family:sans-serif;line-height:1.7;font-size:17px;">' + txt + '</div>';
+                document.body.style.background = '#0f172a';
+                var imgs = document.querySelectorAll('img');
+                for (var i = 0; i < imgs.length; i++) { imgs[i].style.maxWidth = '100%'; imgs[i].style.height = 'auto'; }
+            })();
+        """.trimIndent()
+        activeTab.webView?.evaluateJavascript(js, null)
+        Toast.makeText(context, "Reader Mode enabled (reload to exit)", Toast.LENGTH_SHORT).show()
+    }
 
     fun copyToClipboard(label: String, text: String) {
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -876,6 +913,44 @@ fun InAppBrowserScreen(
                                 }
                                 HorizontalDivider()
                                 DropdownMenuItem(
+                                    text = { Text("Find in Page") },
+                                    leadingIcon = { Icon(Icons.Rounded.Search, null, tint = SkyCyan) },
+                                    onClick = { showBrowserMenu = false; showFindBar = true }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Reader Mode") },
+                                    leadingIcon = { Icon(Icons.Rounded.Movie, null) },
+                                    onClick = { showBrowserMenu = false; activateReaderMode() }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Save Page as PDF") },
+                                    leadingIcon = { Icon(Icons.Rounded.Download, null, tint = SuccessGreen) },
+                                    onClick = { showBrowserMenu = false; printCurrentPageToPdf() }
+                                )
+                                if (currentHost.isNotBlank()) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                if (isSiteWhitelisted) "AdBlock for $currentHost: OFF"
+                                                else "AdBlock for $currentHost: ON"
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Rounded.Shield,
+                                                null,
+                                                tint = if (isSiteWhitelisted) Color.Gray else SuccessGreen
+                                            )
+                                        },
+                                        onClick = {
+                                            showBrowserMenu = false
+                                            onToggleAdBlockHost(currentHost)
+                                            activeTab.webView?.reload()
+                                        }
+                                    )
+                                }
+                                HorizontalDivider()
+                                DropdownMenuItem(
                                     text = { Text("Clear Cache & Cookies") },
                                     leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = MaterialTheme.colorScheme.error) },
                                     onClick = {
@@ -914,6 +989,69 @@ fun InAppBrowserScreen(
                     color = CrimsonAccent,
                     trackColor = Color(0xFF1E2B45)
                 )
+            }
+
+            if (showFindBar) {
+                Surface(
+                    color = Color(0xFF162033),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        BasicTextField(
+                            value = findQuery,
+                            onValueChange = {
+                                findQuery = it
+                                if (it.isBlank()) activeTab.webView?.clearMatches()
+                                else activeTab.webView?.findAllAsync(it)
+                            },
+                            singleLine = true,
+                            textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                            cursorBrush = SolidColor(SkyCyan),
+                            decorationBox = { inner ->
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .background(Color(0xFF1E2B45), RoundedCornerShape(10.dp))
+                                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                                ) {
+                                    if (findQuery.isBlank()) {
+                                        Text("Find in page...", color = Color(0xFF94A3B8), fontSize = 13.sp)
+                                    }
+                                    inner()
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = { activeTab.webView?.findNext(false) },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Previous", tint = Color.White, modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(
+                            onClick = { activeTab.webView?.findNext(true) },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "Next", tint = Color.White, modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(
+                            onClick = {
+                                showFindBar = false
+                                findQuery = ""
+                                activeTab.webView?.clearMatches()
+                            },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Close Find", tint = CrimsonAccent, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
             }
 
             // Multi-Tab WebView Host (renders all open tabs, keeping inactive tabs alive)
@@ -1024,7 +1162,7 @@ fun InAppBrowserScreen(
                                                     return true
                                                 }
                                             }
-                                            if (shieldsEnabled) {
+                                            if (effectiveShields) {
                                                 val pageHost = runCatching { Uri.parse(tab.currentUrl).host }.getOrNull()
                                                 if (AdBlockEngine.isAdRequest(target, pageHost)) {
                                                     blockedCount++
@@ -1041,7 +1179,7 @@ fun InAppBrowserScreen(
                                             val reqUrl = request?.url?.toString() ?: return null
                                             val pageHost = runCatching { Uri.parse(tab.currentUrl).host }.getOrNull()
 
-                                            if (shieldsEnabled && AdBlockEngine.isAdRequest(reqUrl, pageHost)) {
+                                            if (effectiveShields && AdBlockEngine.isAdRequest(reqUrl, pageHost)) {
                                                 mainHandler.post { blockedCount++ }
                                                 return AdBlockEngine.emptyResponse()
                                             }

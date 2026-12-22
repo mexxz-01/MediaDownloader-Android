@@ -48,7 +48,9 @@ class SettingsRepository(context: Context) {
             searchEngine = searchEngine,
             desktopModeDefault = prefs.getBoolean("desktop_mode_default", false),
             vaultPinHash = prefs.getString("vault_pin_hash", "") ?: "",
+            decoyVaultPinHash = prefs.getString("decoy_vault_pin_hash", "") ?: "",
             vaultFailedAttempts = prefs.getInt("vault_failed_attempts", 0).coerceAtLeast(0),
+            adBlockWhitelist = prefs.getStringSet("adblock_whitelist", emptySet())?.toSet() ?: emptySet(),
             youtubeAuthCookies = prefs.getString("yt_auth_cookies", "") ?: "",
             tiktokAuthCookies = prefs.getString("tt_auth_cookies", "") ?: "",
             instagramAuthCookies = prefs.getString("ig_auth_cookies", "") ?: "",
@@ -81,7 +83,9 @@ class SettingsRepository(context: Context) {
             .putString("search_engine", updated.searchEngine.name)
             .putBoolean("desktop_mode_default", updated.desktopModeDefault)
             .putString("vault_pin_hash", updated.vaultPinHash)
+            .putString("decoy_vault_pin_hash", updated.decoyVaultPinHash)
             .putInt("vault_failed_attempts", updated.vaultFailedAttempts.coerceAtLeast(0))
+            .putStringSet("adblock_whitelist", updated.adBlockWhitelist)
             .putString("yt_auth_cookies", updated.youtubeAuthCookies)
             .putString("tt_auth_cookies", updated.tiktokAuthCookies)
             .putString("ig_auth_cookies", updated.instagramAuthCookies)

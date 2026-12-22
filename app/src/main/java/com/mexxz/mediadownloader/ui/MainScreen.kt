@@ -216,6 +216,8 @@ fun MainScreen(
     onSubfolderChange: (String) -> Unit = {},
     onSearchEngineChange: (SearchEngine) -> Unit = {},
     onDesktopModeChange: (Boolean) -> Unit = {},
+    onToggleAdBlockHost: (String) -> Unit = {},
+    onCleanCache: () -> Unit = {},
     onSetVaultPin: (String) -> Unit = {},
     onVerifyVaultPin: (String) -> Boolean = { false },
     onClearVaultPin: () -> Unit = {},
@@ -825,6 +827,8 @@ fun MainScreen(
                 onRemoveHistoryItem = onRemoveBrowserHistoryItem,
                 onClearHistory = onClearBrowserHistory,
                 onSearchEngineChange = onSearchEngineChange,
+                adBlockWhitelist = settings.adBlockWhitelist,
+                onToggleAdBlockHost = onToggleAdBlockHost,
                 onClose = onCloseBrowser,
                 onDownloadDetected = onBrowserDownloadDetected,
                 onExtractPageUrl = onBrowserExtractPage
@@ -898,6 +902,7 @@ fun MainScreen(
             onSearchEngineChange = onSearchEngineChange,
             onDesktopModeChange = onDesktopModeChange,
             onOpenVault = onOpenVault,
+            onCleanCache = onCleanCache,
             onOpenAuth = onOpenAuth,
             onCheckForUpdates = onCheckForUpdates,
             onReportBug = onReportBug

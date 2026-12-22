@@ -102,6 +102,15 @@ fun ClassicHomeStartPage(
 ) {
     val clipboard = LocalClipboardManager.current
     var showAddBookmarkDialog by remember { mutableStateOf(false) }
+    var dismissedClipboardUrl by remember { mutableStateOf<String?>(null) }
+    val detectedClipUrl = remember(query) {
+        val raw = clipboard.getText()?.text?.trim().orEmpty()
+        val isMediaUrl = raw.startsWith("http", ignoreCase = true) && listOf(
+            "youtube.com", "youtu.be", "tiktok.com", "instagram.com",
+            "facebook.com", "fb.watch", "vimeo.com", "dailymotion.com", "x.com", "twitter.com", "reddit.com"
+        ).any { raw.contains(it, ignoreCase = true) }
+        if (isMediaUrl && raw != dismissedClipboardUrl && raw != query.trim()) raw else null
+    }
 
     Column(
         modifier = modifier
@@ -110,6 +119,46 @@ fun ClassicHomeStartPage(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
+        if (detectedClipUrl != null) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = SuccessGreen.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, SuccessGreen.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Rounded.ContentPaste, contentDescription = null, tint = SuccessGreen, modifier = Modifier.size(18.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Copied video link detected", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        Text(
+                            detectedClipUrl,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    TextButton(onClick = { dismissedClipboardUrl = detectedClipUrl }) {
+                        Text("Dismiss")
+                    }
+                    Button(
+                        onClick = {
+                            onQueryChange(detectedClipUrl)
+                            onSubmitQuery()
+                            dismissedClipboardUrl = detectedClipUrl
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text("Fetch", color = Color.Black, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
         // Rounded pill Search / Paste URL bar (classic downloader start page header)
         Surface(
             shape = RoundedCornerShape(28.dp),
