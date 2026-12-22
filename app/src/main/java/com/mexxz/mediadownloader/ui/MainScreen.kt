@@ -292,6 +292,67 @@ fun MainScreen(
 
         Scaffold(
             containerColor = Color.Transparent,
+            bottomBar = {
+                NavigationBar(
+                    containerColor = if (isLiquidGlass) Color(0xCC0D1526) else MaterialTheme.colorScheme.surface,
+                    tonalElevation = 8.dp
+                ) {
+                    val activeCount = tasks.count {
+                        it.status == DownloadStatus.ENQUEUED ||
+                            it.status == DownloadStatus.STARTED ||
+                            it.status == DownloadStatus.MUXING
+                    }
+                    NavigationBarItem(
+                        selected = activeTab == "home",
+                        onClick = { activeTab = "home" },
+                        icon = { Icon(Icons.Rounded.Home, contentDescription = "Home") },
+                        label = { Text("Home", fontWeight = FontWeight.SemiBold) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = Color.White,
+                            selectedTextColor = CrimsonAccent,
+                            indicatorColor = CrimsonAccent
+                        )
+                    )
+                    NavigationBarItem(
+                        selected = activeTab == "queue",
+                        onClick = { activeTab = "queue" },
+                        icon = { Icon(Icons.Rounded.Download, contentDescription = "Progress") },
+                        label = {
+                            Text(
+                                if (activeCount > 0) "Progress ($activeCount)" else "Progress",
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = Color.White,
+                            selectedTextColor = SkyCyan,
+                            indicatorColor = SkyCyan.copy(alpha = 0.85f)
+                        )
+                    )
+                    NavigationBarItem(
+                        selected = activeTab == "history",
+                        onClick = { activeTab = "history" },
+                        icon = { Icon(Icons.Rounded.Folder, contentDescription = "Files") },
+                        label = { Text("Files", fontWeight = FontWeight.SemiBold) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = Color.White,
+                            selectedTextColor = SkyCyan,
+                            indicatorColor = SkyCyan.copy(alpha = 0.85f)
+                        )
+                    )
+                    NavigationBarItem(
+                        selected = activeTab == "vault",
+                        onClick = { activeTab = "vault" },
+                        icon = { Icon(Icons.Rounded.Lock, contentDescription = "Vault") },
+                        label = { Text("Vault", fontWeight = FontWeight.SemiBold) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = Color.White,
+                            selectedTextColor = CrimsonAccent,
+                            indicatorColor = CrimsonAccent
+                        )
+                    )
+                }
+            },
             topBar = {
                 Surface(
                     color = if (isLiquidGlass) Color.Transparent else MaterialTheme.colorScheme.surface,
@@ -404,23 +465,6 @@ fun MainScreen(
                         }
                     }
                 }
-            },
-            bottomBar = {
-                Surface(
-                    color = if (isLiquidGlass) Color.Transparent else MaterialTheme.colorScheme.surface,
-                    tonalElevation = if (isLiquidGlass) 0.dp else 4.dp,
-                    modifier = Modifier.liquidGlassPanel(shape = RectangleShape, tintAlpha = 0.14f, rimWidth = 0.8.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .navigationBarsPadding()
-                            .padding(horizontal = 16.dp, vertical = 9.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        WatermarkBadge()
-                    }
-                }
             }
         ) { innerPadding ->
             Column(
@@ -441,149 +485,151 @@ fun MainScreen(
                     )
                 }
 
-                val queryShape = RoundedCornerShape(22.dp)
-                Card(
-                    shape = queryShape,
-                    colors = CardDefaults.cardColors(
-                        containerColor = glassCardColor(MaterialTheme.colorScheme.surface, alpha = 0.14f)
-                    ),
-                    border = glassCardBorder(
-                        BorderStroke(
-                            1.2.dp,
-                            Brush.linearGradient(
-                                listOf(
-                                    CrimsonAccent.copy(alpha = 0.65f),
-                                    SkyCyan.copy(alpha = 0.55f)
+                if (activeTab == "queue") {
+                    val queryShape = RoundedCornerShape(22.dp)
+                    Card(
+                        shape = queryShape,
+                        colors = CardDefaults.cardColors(
+                            containerColor = glassCardColor(MaterialTheme.colorScheme.surface, alpha = 0.14f)
+                        ),
+                        border = glassCardBorder(
+                            BorderStroke(
+                                1.2.dp,
+                                Brush.linearGradient(
+                                    listOf(
+                                        CrimsonAccent.copy(alpha = 0.65f),
+                                        SkyCyan.copy(alpha = 0.55f)
+                                    )
                                 )
                             )
-                        )
-                    ),
-                    elevation = CardDefaults.cardElevation(defaultElevation = if (isLiquidGlass) 0.dp else 6.dp),
-                    modifier = Modifier.liquidGlassPanel(shape = queryShape, tintAlpha = 0.14f)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ),
+                        elevation = CardDefaults.cardElevation(defaultElevation = if (isLiquidGlass) 0.dp else 6.dp),
+                        modifier = Modifier.liquidGlassPanel(shape = queryShape, tintAlpha = 0.14f)
                     ) {
-                        OutlinedTextField(
-                            value = uiState.query,
-                            onValueChange = onQueryChange,
-                            placeholder = {
-                                Text(
-                                    "Paste YT, TikTok, Instagram, FB, or any URL...",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.Search,
-                                    contentDescription = null,
-                                    tint = SkyCyan
-                                )
-                            },
-                            trailingIcon = {
-                                if (uiState.query.isNotEmpty()) {
-                                    IconButton(onClick = { onQueryChange("") }) {
-                                        Icon(
-                                            Icons.Rounded.Clear,
-                                            contentDescription = "Clear",
-                                            tint = MaterialTheme.colorScheme.onSurface
-                                        )
-                                    }
-                                }
-                            },
-                            maxLines = 4,
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { onSubmitQuery() }),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                                unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                                focusedBorderColor = SkyCyan,
-                                unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-                                focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            PlatformTarget.entries.forEach { target ->
-                                FilterChip(
-                                    selected = uiState.platformTarget == target,
-                                    onClick = { onPlatformTargetChange(target) },
-                                    label = { Text(target.label) }
-                                )
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            FilledTonalIconButton(
-                                onClick = {
-                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                    val clipText = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
-                                    if (!clipText.isNullOrBlank()) {
-                                        onQueryChange(clipText.trim())
+                            OutlinedTextField(
+                                value = uiState.query,
+                                onValueChange = onQueryChange,
+                                placeholder = {
+                                    Text(
+                                        "Paste YT, TikTok, Instagram, FB, or any URL...",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Search,
+                                        contentDescription = null,
+                                        tint = SkyCyan
+                                    )
+                                },
+                                trailingIcon = {
+                                    if (uiState.query.isNotEmpty()) {
+                                        IconButton(onClick = { onQueryChange("") }) {
+                                            Icon(
+                                                Icons.Rounded.Clear,
+                                                contentDescription = "Clear",
+                                                tint = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
                                     }
                                 },
-                                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                    contentColor = MaterialTheme.colorScheme.onSurface
-                                ),
-                                modifier = Modifier.size(46.dp)
-                            ) {
-                                Icon(Icons.Rounded.ContentPaste, contentDescription = "Paste")
-                            }
-
-                            FilledTonalIconButton(
-                                onClick = { onOpenBrowser(uiState.query.takeIf { it.isNotBlank() }) },
-                                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                    containerColor = SkyCyan.copy(alpha = 0.22f),
-                                    contentColor = SkyCyan
-                                ),
-                                modifier = Modifier.size(46.dp)
-                            ) {
-                                Icon(Icons.Rounded.Public, contentDescription = "Open Ad-Free Browser")
-                            }
-
-                            Button(
-                                onClick = onSubmitQuery,
-                                enabled = !uiState.isResolving,
+                                maxLines = 3,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(onSearch = { onSubmitQuery() }),
                                 shape = RoundedCornerShape(16.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = CrimsonAccent,
-                                    contentColor = Color.White
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                                    unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                                    focusedBorderColor = SkyCyan,
+                                    unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                                    focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
                                 ),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            Row(
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .height(46.dp)
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                if (uiState.isResolving) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(18.dp),
-                                        strokeWidth = 2.dp,
-                                        color = Color.White
+                                PlatformTarget.entries.forEach { target ->
+                                    FilterChip(
+                                        selected = uiState.platformTarget == target,
+                                        onClick = { onPlatformTargetChange(target) },
+                                        label = { Text(target.label) }
                                     )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("Fetching...", fontWeight = FontWeight.Bold, color = Color.White)
-                                } else {
-                                    Text("Fetch & Download", fontWeight = FontWeight.ExtraBold, color = Color.White)
-                                    Spacer(Modifier.width(6.dp))
-                                    Icon(
-                                        Icons.AutoMirrored.Rounded.ArrowForward,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(18.dp)
-                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                FilledTonalIconButton(
+                                    onClick = {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        val clipText = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
+                                        if (!clipText.isNullOrBlank()) {
+                                            onQueryChange(clipText.trim())
+                                        }
+                                    },
+                                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                        contentColor = MaterialTheme.colorScheme.onSurface
+                                    ),
+                                    modifier = Modifier.size(46.dp)
+                                ) {
+                                    Icon(Icons.Rounded.ContentPaste, contentDescription = "Paste")
+                                }
+
+                                FilledTonalIconButton(
+                                    onClick = { onOpenBrowser(uiState.query.takeIf { it.isNotBlank() }) },
+                                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                        containerColor = SkyCyan.copy(alpha = 0.22f),
+                                        contentColor = SkyCyan
+                                    ),
+                                    modifier = Modifier.size(46.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Public, contentDescription = "Open Ad-Free Browser")
+                                }
+
+                                Button(
+                                    onClick = onSubmitQuery,
+                                    enabled = !uiState.isResolving,
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = CrimsonAccent,
+                                        contentColor = Color.White
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(46.dp)
+                                ) {
+                                    if (uiState.isResolving) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(18.dp),
+                                            strokeWidth = 2.dp,
+                                            color = Color.White
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Fetching...", fontWeight = FontWeight.Bold, color = Color.White)
+                                    } else {
+                                        Text("Fetch & Download", fontWeight = FontWeight.ExtraBold, color = Color.White)
+                                        Spacer(Modifier.width(6.dp))
+                                        Icon(
+                                            Icons.AutoMirrored.Rounded.ArrowForward,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -625,40 +671,7 @@ fun MainScreen(
                     }
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TabPillButton(
-                        icon = Icons.Rounded.Home,
-                        label = "Home",
-                        selected = activeTab == "home",
-                        onClick = { activeTab = "home" },
-                        modifier = Modifier.weight(1f)
-                    )
-                    TabPillButton(
-                        icon = Icons.Rounded.Download,
-                        label = "Queue (${tasks.size})",
-                        selected = activeTab == "queue",
-                        onClick = { activeTab = "queue" },
-                        modifier = Modifier.weight(1f)
-                    )
-                    TabPillButton(
-                        icon = Icons.Rounded.Folder,
-                        label = "Files (${history.size})",
-                        selected = activeTab == "history",
-                        onClick = { activeTab = "history" },
-                        modifier = Modifier.weight(1f)
-                    )
-                    TabPillButton(
-                        icon = Icons.Rounded.Lock,
-                        label = "Vault",
-                        selected = activeTab == "vault",
-                        onClick = { activeTab = "vault" },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+                // Navigation is now handled by the real bottom NavigationBar
 
                 if (activeTab == "home") {
                     ClassicHomeStartPage(

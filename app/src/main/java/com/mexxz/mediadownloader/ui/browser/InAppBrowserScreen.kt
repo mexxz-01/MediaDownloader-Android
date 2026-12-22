@@ -1,10 +1,16 @@
 package com.mexxz.mediadownloader.ui.browser
 
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.Message
+import android.widget.Toast
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -51,16 +57,22 @@ import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Computer
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Tab
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -88,6 +100,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
@@ -96,6 +109,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -109,6 +123,7 @@ import com.mexxz.mediadownloader.core.BrowserBookmark
 import com.mexxz.mediadownloader.core.BrowserHistoryItem
 import com.mexxz.mediadownloader.core.DownloadContainer
 import com.mexxz.mediadownloader.core.MediaPlatform
+import com.mexxz.mediadownloader.core.MediaStorageHelper
 import com.mexxz.mediadownloader.core.OkHttpNewPipeDownloader
 import com.mexxz.mediadownloader.core.SearchEngine
 import com.mexxz.mediadownloader.core.StreamSource
@@ -122,7 +137,9 @@ import com.mexxz.mediadownloader.ui.theme.SkyCyan
 import com.mexxz.mediadownloader.ui.theme.SuccessGreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -144,6 +161,13 @@ data class SniffedBrowserMedia(
     val durationSeconds: Long = 0L,
     val formatExt: String = if (isHls) "m3u8" else "mp4",
     val isProbed: Boolean = false
+)
+
+data class BrowserContextTarget(
+    val linkUrl: String? = null,
+    val imageUrl: String? = null,
+    val label: String = "",
+    val kind: String = "Link"
 )
 
 class BrowserTabState(
@@ -184,6 +208,8 @@ fun InAppBrowserScreen(
     onDownloadDetected: (VideoDownloadDetails) -> Unit,
     onExtractPageUrl: (String) -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val tabs = remember { mutableStateListOf(BrowserTabState(initialUrl = initialUrl)) }
     var activeTabId by remember { mutableStateOf(tabs.first().id) }
@@ -197,10 +223,82 @@ fun InAppBrowserScreen(
     var showBookmarksSheet by remember { mutableStateOf(false) }
     var showHistorySheet by remember { mutableStateOf(false) }
     var showBrowserMenu by remember { mutableStateOf(false) }
+    var contextTarget by remember { mutableStateOf<BrowserContextTarget?>(null) }
     var isDesktopMode by remember { mutableStateOf(desktopModeDefault) }
     var isIncognito by remember { mutableStateOf(false) }
     var isProbingMedia by remember { mutableStateOf(false) }
     val isCurrentBookmarked = bookmarks.any { it.url.equals(activeTab.currentUrl.trim(), ignoreCase = true) }
+
+    fun copyToClipboard(label: String, text: String) {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        cm?.setPrimaryClip(ClipData.newPlainText(label, text))
+        Toast.makeText(context, "Copied to clipboard", Toast.LENGTH_SHORT).show()
+    }
+
+    fun shareText(text: String) {
+        runCatching {
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, text)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(Intent.createChooser(intent, "Share link").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
+    fun downloadImageFromBrowser(imageUrl: String) {
+        Toast.makeText(context, "Saving image...", Toast.LENGTH_SHORT).show()
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                val req = Request.Builder()
+                    .url(imageUrl)
+                    .header("User-Agent", OkHttpNewPipeDownloader.MOBILE_USER_AGENT)
+                    .header("Referer", activeTab.currentUrl)
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                    val body = resp.body ?: error("Empty image response")
+                    val contentType = resp.header("Content-Type").orEmpty().lowercase()
+                    val ext = when {
+                        contentType.contains("png") -> "png"
+                        contentType.contains("webp") -> "webp"
+                        contentType.contains("gif") -> "gif"
+                        else -> "jpg"
+                    }
+                    val mime = when (ext) {
+                        "png" -> "image/png"
+                        "webp" -> "image/webp"
+                        "gif" -> "image/gif"
+                        else -> "image/jpeg"
+                    }
+                    val fileName = "browser_img_${System.currentTimeMillis()}.$ext"
+                    val tmp = File(context.cacheDir, fileName)
+                    body.byteStream().use { input ->
+                        tmp.outputStream().use { out -> input.copyTo(out) }
+                    }
+                    try {
+                        MediaStorageHelper.saveToDownloads(context, tmp, fileName, mime)
+                    } finally {
+                        tmp.delete()
+                    }
+                }
+            }.onSuccess {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(context, "Image saved to Downloads!", Toast.LENGTH_SHORT).show()
+                }
+            }.onFailure { err ->
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(context, "Save failed: ${err.message}", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    fun openBackgroundTab(url: String) {
+        val newTab = BrowserTabState(initialUrl = url)
+        tabs.add(newTab)
+        Toast.makeText(context, "Opened in background tab (${tabs.size})", Toast.LENGTH_SHORT).show()
+    }
 
     // Google live search suggestions state
     var isAddressFocused by remember { mutableStateOf(false) }
@@ -844,6 +942,65 @@ fun InAppBrowserScreen(
                                         userAgentString = OkHttpNewPipeDownloader.MOBILE_USER_AGENT
                                     }
 
+                                    isLongClickable = true
+                                    setOnLongClickListener { view ->
+                                        val wv = view as? WebView ?: return@setOnLongClickListener false
+                                        val hit = wv.hitTestResult
+                                        val extra = hit.extra?.trim().orEmpty()
+                                        when (hit.type) {
+                                            WebView.HitTestResult.IMAGE_TYPE -> {
+                                                if (extra.isNotBlank()) {
+                                                    contextTarget = BrowserContextTarget(
+                                                        imageUrl = extra,
+                                                        label = extra,
+                                                        kind = "Image"
+                                                    )
+                                                    true
+                                                } else false
+                                            }
+                                            WebView.HitTestResult.SRC_ANCHOR_TYPE -> {
+                                                if (extra.isNotBlank()) {
+                                                    contextTarget = BrowserContextTarget(
+                                                        linkUrl = extra,
+                                                        label = extra,
+                                                        kind = "Link"
+                                                    )
+                                                    true
+                                                } else false
+                                            }
+                                            WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
+                                                val msgHandler = Handler(Looper.getMainLooper()) { msg ->
+                                                    val href = msg.data?.getString("url")?.trim().orEmpty()
+                                                    val src = msg.data?.getString("src")?.trim().orEmpty().ifBlank { extra }
+                                                    if (href.isNotBlank() || src.isNotBlank()) {
+                                                        contextTarget = BrowserContextTarget(
+                                                            linkUrl = href.ifBlank { null },
+                                                            imageUrl = src.ifBlank { null },
+                                                            label = href.ifBlank { src },
+                                                            kind = "Image & Link"
+                                                        )
+                                                    }
+                                                    true
+                                                }
+                                                wv.requestFocusNodeHref(Message.obtain(msgHandler))
+                                                true
+                                            }
+                                            WebView.HitTestResult.EMAIL_TYPE -> {
+                                                if (extra.isNotBlank()) {
+                                                    contextTarget = BrowserContextTarget(label = extra, kind = "Email")
+                                                    true
+                                                } else false
+                                            }
+                                            WebView.HitTestResult.PHONE_TYPE -> {
+                                                if (extra.isNotBlank()) {
+                                                    contextTarget = BrowserContextTarget(label = extra, kind = "Phone")
+                                                    true
+                                                } else false
+                                            }
+                                            else -> false
+                                        }
+                                    }
+
                                     webChromeClient = object : WebChromeClient() {
                                         override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                             tab.loadProgress = newProgress
@@ -973,6 +1130,145 @@ fun InAppBrowserScreen(
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 13.sp
                     )
+                }
+            }
+        }
+    }
+
+    // Real-Browser Long-Press Context Menu Sheet
+    contextTarget?.let { target ->
+        ModalBottomSheet(
+            onDismissRequest = { contextTarget = null },
+            containerColor = Color(0xFF162033),
+            contentColor = Color.White
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 26.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(bottom = 6.dp)
+                ) {
+                    Icon(
+                        imageVector = if (target.imageUrl != null) Icons.Rounded.Image else Icons.Rounded.Link,
+                        contentDescription = null,
+                        tint = SkyCyan
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(target.kind, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color.White)
+                        Text(
+                            target.label,
+                            color = Color.LightGray,
+                            fontSize = 12.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+
+                if (target.linkUrl != null) {
+                    ContextMenuActionRow(
+                        icon = Icons.Rounded.OpenInNew,
+                        label = "Open in new tab",
+                        tint = SkyCyan
+                    ) {
+                        contextTarget = null
+                        openNewTab(target.linkUrl)
+                    }
+                    ContextMenuActionRow(
+                        icon = Icons.Rounded.Tab,
+                        label = "Open in background tab",
+                        tint = Color.White
+                    ) {
+                        contextTarget = null
+                        openBackgroundTab(target.linkUrl)
+                    }
+                    ContextMenuActionRow(
+                        icon = Icons.Rounded.Download,
+                        label = "Download media from link",
+                        tint = CrimsonAccent
+                    ) {
+                        val url = target.linkUrl
+                        contextTarget = null
+                        onExtractPageUrl(url)
+                    }
+                    ContextMenuActionRow(
+                        icon = Icons.Rounded.ContentCopy,
+                        label = "Copy link address",
+                        tint = Color.White
+                    ) {
+                        val url = target.linkUrl
+                        contextTarget = null
+                        copyToClipboard("Link", url)
+                    }
+                    ContextMenuActionRow(
+                        icon = Icons.Rounded.Share,
+                        label = "Share link",
+                        tint = Color.White
+                    ) {
+                        val url = target.linkUrl
+                        contextTarget = null
+                        shareText(url)
+                    }
+                }
+
+                if (target.imageUrl != null) {
+                    ContextMenuActionRow(
+                        icon = Icons.Rounded.Download,
+                        label = "Download image",
+                        tint = SuccessGreen
+                    ) {
+                        val img = target.imageUrl
+                        contextTarget = null
+                        downloadImageFromBrowser(img)
+                    }
+                    ContextMenuActionRow(
+                        icon = Icons.Rounded.Image,
+                        label = "Open image in new tab",
+                        tint = SkyCyan
+                    ) {
+                        val img = target.imageUrl
+                        contextTarget = null
+                        openNewTab(img)
+                    }
+                    ContextMenuActionRow(
+                        icon = Icons.Rounded.ContentCopy,
+                        label = "Copy image URL",
+                        tint = Color.White
+                    ) {
+                        val img = target.imageUrl
+                        contextTarget = null
+                        copyToClipboard("Image URL", img)
+                    }
+                    if (target.linkUrl == null) {
+                        ContextMenuActionRow(
+                            icon = Icons.Rounded.Share,
+                            label = "Share image link",
+                            tint = Color.White
+                        ) {
+                            val img = target.imageUrl
+                            contextTarget = null
+                            shareText(img)
+                        }
+                    }
+                }
+
+                if (target.linkUrl == null && target.imageUrl == null && target.label.isNotBlank()) {
+                    ContextMenuActionRow(
+                        icon = Icons.Rounded.ContentCopy,
+                        label = "Copy ${target.kind.lowercase()}",
+                        tint = SkyCyan
+                    ) {
+                        val value = target.label
+                        contextTarget = null
+                        copyToClipboard(target.kind, value)
+                    }
                 }
             }
         }
@@ -1448,4 +1744,29 @@ private fun buildDetailsFromSniffed(
         options = listOf(option),
         subtitles = emptyList()
     )
+}
+
+@Composable
+private fun ContextMenuActionRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = Color(0xFF1E2B45).copy(alpha = 0.7f),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+            Text(label, color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+        }
+    }
 }
