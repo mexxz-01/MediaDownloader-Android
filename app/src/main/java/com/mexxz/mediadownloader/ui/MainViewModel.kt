@@ -554,14 +554,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun clearBrowserHistory() = browserDataRepo.clearHistory()
 
     fun setVaultPin(pin: String) {
-        settingsRepo.update { it.copy(vaultPinHash = vaultRepo.hashPin(pin)) }
+        settingsRepo.update { it.copy(vaultPinHash = vaultRepo.hashPin(pin), vaultFailedAttempts = 0) }
     }
 
-    fun verifyVaultPin(pin: String): Boolean =
-        vaultRepo.verifyPin(pin, settings.value.vaultPinHash)
+    fun verifyVaultPin(pin: String): Boolean {
+        val ok = vaultRepo.verifyPin(pin, settings.value.vaultPinHash)
+        if (ok) {
+            if (settings.value.vaultFailedAttempts != 0) {
+                settingsRepo.update { it.copy(vaultFailedAttempts = 0) }
+            }
+            return true
+        }
+        val attempts = settings.value.vaultFailedAttempts + 1
+        if (attempts >= 10) {
+            vaultRepo.wipeAll()
+            settingsRepo.update { it.copy(vaultPinHash = "", vaultFailedAttempts = 0) }
+            _uiState.update {
+                it.copy(statusBanner = "Vault wiped after 10 incorrect PIN attempts.")
+            }
+        } else {
+            settingsRepo.update { it.copy(vaultFailedAttempts = attempts) }
+        }
+        return false
+    }
 
     fun clearVaultPin() {
-        settingsRepo.update { it.copy(vaultPinHash = "") }
+        vaultRepo.wipeAll()
+        settingsRepo.update { it.copy(vaultPinHash = "", vaultFailedAttempts = 0) }
+        _uiState.update {
+            it.copy(statusBanner = "PIN reset. Private Vault wiped.")
+        }
     }
 
     fun moveTaskToVault(task: DownloadTask) {

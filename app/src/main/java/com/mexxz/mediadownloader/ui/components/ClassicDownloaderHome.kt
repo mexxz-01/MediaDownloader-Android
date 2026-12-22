@@ -637,6 +637,7 @@ fun ClassicFilesManagerTab(
 @Composable
 fun ClassicEmbeddedVaultTab(
     hasPin: Boolean,
+    failedAttempts: Int = 0,
     items: List<VaultMediaItem>,
     onSetPin: (String) -> Unit,
     onVerifyPin: (String) -> Boolean,
@@ -651,131 +652,226 @@ fun ClassicEmbeddedVaultTab(
     var pinInput by remember { mutableStateOf("") }
     var confirmPin by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf<String?>(null) }
+    var showResetConfirm by remember { mutableStateOf(false) }
     var renamingItem by remember { mutableStateOf<VaultMediaItem?>(null) }
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(CrimsonAccent.copy(alpha = 0.16f)),
-                contentAlignment = Alignment.Center
+        if (!hasPin || !unlocked) {
+            Spacer(Modifier.height(12.dp))
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(
-                    imageVector = if (unlocked) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
-                    contentDescription = null,
-                    tint = CrimsonAccent
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Private Vault", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Box(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(CircleShape)
+                        .background(CrimsonAccent.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = null,
+                        tint = CrimsonAccent,
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
                 Text(
-                    if (unlocked) "${items.size} hidden file(s) • App-private storage"
-                    else "Protected by your personal PIN",
+                    text = if (!hasPin) "Set Up Private Vault" else "Private Vault",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    text = if (!hasPin) {
+                        "Create a 4–6 digit PIN. Hidden videos stay private here."
+                    } else {
+                        "Enter your PIN. After 10 wrong tries, all vault files are wiped."
+                    },
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
                 )
             }
-            if (unlocked) {
-                TextButton(onClick = { unlocked = false }) {
-                    Text("Lock", color = CrimsonAccent)
+
+            if (hasPin && failedAttempts > 0) {
+                val left = (10 - failedAttempts).coerceAtLeast(0)
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.error.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "$left attempt(s) remaining before vault wipe",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
                 }
             }
-        }
 
-        if (!hasPin) {
             Surface(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Create a 4–6 digit PIN to lock private videos and photos.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                     OutlinedTextField(
                         value = pinInput,
-                        onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) pinInput = it; pinError = null },
-                        label = { Text("Create PIN") },
+                        onValueChange = {
+                            if (it.length <= 6 && it.all(Char::isDigit)) {
+                                pinInput = it
+                                pinError = null
+                            }
+                        },
+                        label = { Text(if (!hasPin) "Create PIN (4–6 digits)" else "Enter PIN") },
                         singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                         modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedTextField(
-                        value = confirmPin,
-                        onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) confirmPin = it; pinError = null },
-                        label = { Text("Confirm PIN") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (pinError != null) Text(pinError!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    if (!hasPin) {
+                        OutlinedTextField(
+                            value = confirmPin,
+                            onValueChange = {
+                                if (it.length <= 6 && it.all(Char::isDigit)) {
+                                    confirmPin = it
+                                    pinError = null
+                                }
+                            },
+                            label = { Text("Confirm PIN") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    if (pinError != null) {
+                        Text(
+                            text = pinError!!,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                     Button(
                         onClick = {
-                            when {
-                                pinInput.length < 4 -> pinError = "PIN must be at least 4 digits."
-                                pinInput != confirmPin -> pinError = "PINs do not match."
-                                else -> {
-                                    onSetPin(pinInput)
+                            if (!hasPin) {
+                                when {
+                                    pinInput.length < 4 -> pinError = "PIN must be at least 4 digits."
+                                    pinInput != confirmPin -> pinError = "PINs do not match."
+                                    else -> {
+                                        onSetPin(pinInput)
+                                        pinInput = ""
+                                        confirmPin = ""
+                                        unlocked = true
+                                    }
+                                }
+                            } else {
+                                if (onVerifyPin(pinInput)) {
                                     unlocked = true
+                                    pinInput = ""
+                                    pinError = null
+                                } else {
+                                    pinInput = ""
+                                    val nextLeft = (10 - (failedAttempts + 1)).coerceAtLeast(0)
+                                    pinError = if (nextLeft == 0) {
+                                        "Too many wrong attempts. Vault cleared."
+                                    } else {
+                                        "Incorrect PIN. $nextLeft attempt(s) left."
+                                    }
                                 }
                             }
                         },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp),
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = CrimsonAccent)
-                    ) { Text("Set PIN & Unlock Vault", fontWeight = FontWeight.Bold) }
+                    ) {
+                        Text(
+                            text = if (!hasPin) "Save PIN & Open Vault" else "Unlock",
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             }
-        } else if (!unlocked) {
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedTextField(
-                        value = pinInput,
-                        onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) pinInput = it; pinError = null },
-                        label = { Text("Enter Vault PIN") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (pinError != null) Text(pinError!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                    Button(
-                        onClick = {
-                            if (onVerifyPin(pinInput)) {
-                                unlocked = true
-                                pinInput = ""
-                            } else pinError = "Incorrect PIN. Try again."
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = CrimsonAccent)
-                    ) { Text("Unlock Vault", fontWeight = FontWeight.Bold) }
+
+            if (hasPin) {
+                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    TextButton(onClick = { showResetConfirm = true }) {
+                        Text("Forgot / Reset PIN (wipes vault)", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
         } else {
+            // Simple Unlocked Vault Header
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    Text("Private Vault", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+                    Text(
+                        "${items.size} hidden file(s)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { showResetConfirm = true }) {
+                        Text("Reset PIN", color = MaterialTheme.colorScheme.error)
+                    }
+                    OutlinedButton(
+                        onClick = { unlocked = false },
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Lock")
+                    }
+                }
+            }
+
             if (items.isEmpty()) {
-                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Rounded.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(42.dp))
-                        Text("Vault is empty", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text("Tap the lock icon on any file in Progress or Files to move it here.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.LockOpen,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                            modifier = Modifier.size(44.dp)
+                        )
+                        Text("Empty Vault", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Tap the lock icon on any file in Progress or Files to hide it here.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
                     }
                 }
             } else {
@@ -785,50 +881,81 @@ fun ClassicEmbeddedVaultTab(
                 ) {
                     items(items, key = { it.id }) { item ->
                         Surface(
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(16.dp),
                             color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { onPlay(item) }
                         ) {
-                            Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(42.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(SkyCyan.copy(alpha = 0.16f)),
+                                        .size(44.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(SkyCyan.copy(alpha = 0.14f)),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(if (item.isImage) Icons.Rounded.Image else Icons.Rounded.Movie, null, tint = SkyCyan)
+                                    Icon(
+                                        imageVector = if (item.isImage) Icons.Rounded.Image else Icons.Rounded.Movie,
+                                        contentDescription = null,
+                                        tint = SkyCyan
+                                    )
                                 }
-                                Spacer(Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
                                     Text(formatBytes(item.sizeBytes), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                IconButton(onClick = { onPlay(item) }) { Icon(Icons.Rounded.PlayArrow, null, tint = SuccessGreen) }
-                                IconButton(onClick = { renamingItem = item }) { Icon(Icons.Rounded.Edit, null) }
-                                IconButton(onClick = { onUnlock(item) }) { Icon(Icons.Rounded.LockOpen, null, tint = SkyCyan) }
-                                IconButton(onClick = { onDelete(item) }) { Icon(Icons.Rounded.Delete, null, tint = MaterialTheme.colorScheme.error) }
+                                IconButton(onClick = { onPlay(item) }, modifier = Modifier.size(34.dp)) {
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = "Play", tint = SuccessGreen)
+                                }
+                                IconButton(onClick = { onUnlock(item) }, modifier = Modifier.size(34.dp)) {
+                                    Icon(Icons.Rounded.LockOpen, contentDescription = "Restore to Downloads", tint = SkyCyan, modifier = Modifier.size(19.dp))
+                                }
+                                IconButton(onClick = { renamingItem = item }, modifier = Modifier.size(34.dp)) {
+                                    Icon(Icons.Rounded.Edit, contentDescription = "Rename", modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(onClick = { onDelete(item) }, modifier = Modifier.size(34.dp)) {
+                                    Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(19.dp))
+                                }
                             }
                         }
                     }
                 }
             }
-            HorizontalDivider()
-            OutlinedButton(
-                onClick = {
-                    onClearPin()
-                    unlocked = false
-                    pinInput = ""
-                    confirmPin = ""
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Reset Vault PIN", color = MaterialTheme.colorScheme.error)
-            }
         }
+    }
+
+    if (showResetConfirm) {
+        AlertDialog(
+            onDismissRequest = { showResetConfirm = false },
+            title = { Text("Reset PIN & Clear Vault?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text("This will permanently delete all files inside your Private Vault and remove your PIN.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showResetConfirm = false
+                        onClearPin()
+                        unlocked = false
+                        pinInput = ""
+                        confirmPin = ""
+                        pinError = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("Wipe & Reset")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetConfirm = false }) { Text("Cancel") }
+            }
+        )
     }
 
     renamingItem?.let { item ->

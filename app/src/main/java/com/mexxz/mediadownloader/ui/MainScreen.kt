@@ -689,6 +689,7 @@ fun MainScreen(
                 } else if (activeTab == "vault") {
                     ClassicEmbeddedVaultTab(
                         hasPin = settings.hasVaultPin,
+                        failedAttempts = settings.vaultFailedAttempts,
                         items = vaultItems,
                         onSetPin = onSetVaultPin,
                         onVerifyPin = onVerifyVaultPin,
@@ -903,6 +904,7 @@ fun MainScreen(
         )
         ActiveDialog.PrivateVault -> PrivateVaultDialog(
             hasPin = settings.hasVaultPin,
+            failedAttempts = settings.vaultFailedAttempts,
             items = vaultItems,
             onSetPin = onSetVaultPin,
             onVerifyPin = onVerifyVaultPin,

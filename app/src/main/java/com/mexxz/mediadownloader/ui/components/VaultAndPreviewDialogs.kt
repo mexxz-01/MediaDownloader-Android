@@ -67,6 +67,7 @@ import com.mexxz.mediadownloader.ui.theme.SkyCyan
 @Composable
 fun PrivateVaultDialog(
     hasPin: Boolean,
+    failedAttempts: Int = 0,
     items: List<VaultMediaItem>,
     onSetPin: (String) -> Unit,
     onVerifyPin: (String) -> Boolean,
@@ -81,6 +82,7 @@ fun PrivateVaultDialog(
     var pinInput by remember { mutableStateOf("") }
     var confirmPin by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf<String?>(null) }
+    var showResetConfirm by remember { mutableStateOf(false) }
     var renamingItem by remember { mutableStateOf<VaultMediaItem?>(null) }
 
     Dialog(
@@ -183,10 +185,15 @@ fun PrivateVaultDialog(
                         Text("Create PIN & Open Vault", fontWeight = FontWeight.Bold)
                     }
                 } else if (!unlocked) {
+                    val left = (10 - failedAttempts).coerceAtLeast(0)
                     Text(
-                        text = "Enter your Vault PIN to view hidden media.",
+                        text = if (failedAttempts > 0) {
+                            "Incorrect PIN. $left of 10 attempts remaining before vault wipe."
+                        } else {
+                            "Enter your Vault PIN. After 10 wrong tries, all vault files are wiped."
+                        },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (failedAttempts > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.height(12.dp))
                     OutlinedTextField(
@@ -208,8 +215,15 @@ fun PrivateVaultDialog(
                             if (onVerifyPin(pinInput)) {
                                 unlocked = true
                                 pinInput = ""
+                                pinError = null
                             } else {
-                                pinError = "Incorrect PIN. Try again."
+                                pinInput = ""
+                                val nextLeft = (10 - (failedAttempts + 1)).coerceAtLeast(0)
+                                pinError = if (nextLeft == 0) {
+                                    "Too many wrong attempts. Vault cleared."
+                                } else {
+                                    "Incorrect PIN. $nextLeft attempt(s) left."
+                                }
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
@@ -318,12 +332,7 @@ fun PrivateVaultDialog(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        TextButton(onClick = {
-                            onClearPin()
-                            unlocked = false
-                            pinInput = ""
-                            confirmPin = ""
-                        }) {
+                        TextButton(onClick = { showResetConfirm = true }) {
                             Text("Reset PIN", color = MaterialTheme.colorScheme.error)
                         }
                         OutlinedButton(onClick = onDismiss) {
@@ -333,6 +342,34 @@ fun PrivateVaultDialog(
                 }
             }
         }
+    }
+
+    if (showResetConfirm) {
+        AlertDialog(
+            onDismissRequest = { showResetConfirm = false },
+            title = { Text("Reset PIN & Clear Vault?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text("This will permanently delete all files inside your Private Vault and remove your PIN.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showResetConfirm = false
+                        onClearPin()
+                        unlocked = false
+                        pinInput = ""
+                        confirmPin = ""
+                        pinError = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("Wipe & Reset")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetConfirm = false }) { Text("Cancel") }
+            }
+        )
     }
 
     renamingItem?.let { item ->

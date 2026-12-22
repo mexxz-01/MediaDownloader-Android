@@ -224,6 +224,7 @@ data class AppSettings(
     val searchEngine: SearchEngine = SearchEngine.GOOGLE,
     val desktopModeDefault: Boolean = false,
     val vaultPinHash: String = "",
+    val vaultFailedAttempts: Int = 0,
     val youtubeAuthCookies: String = "",
     val tiktokAuthCookies: String = "",
     val instagramAuthCookies: String = "",

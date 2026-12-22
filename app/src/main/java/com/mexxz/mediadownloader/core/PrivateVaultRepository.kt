@@ -124,6 +124,16 @@ class PrivateVaultRepository(private val context: Context) {
         }
     }
 
+    fun wipeAll() = synchronized(lock) {
+        runCatching {
+            vaultDir.listFiles()?.forEach { file ->
+                if (file.isFile) file.delete()
+            }
+        }
+        _items.value = emptyList()
+        save(emptyList())
+    }
+
     private fun load(): List<VaultMediaItem> = synchronized(lock) {
         if (!indexFile.exists()) return emptyList()
         return runCatching {

@@ -21,8 +21,8 @@ android {
         applicationId = "com.mexxz.mediadownloader"
         minSdk = 33 // Android 13+ (API 33+)
         targetSdk = 35
-        versionCode = 10
-        versionName = "1.9.0"
+        versionCode = 11
+        versionName = "2.0.0"
 
         vectorDrawables {
             useSupportLibrary = true
