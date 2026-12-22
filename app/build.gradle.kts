@@ -41,6 +41,9 @@ android {
 
     signingConfigs {
         create("release") {
+            enableV1Signing = false
+            enableV2Signing = true
+            enableV3Signing = true
             val storeFilePath = keystoreProps.getProperty("storeFile")
             if (!storeFilePath.isNullOrBlank() && rootProject.file(storeFilePath).exists()) {
                 storeFile = rootProject.file(storeFilePath)
@@ -48,11 +51,9 @@ android {
                 keyAlias = keystoreProps.getProperty("keyAlias")
                 keyPassword = keystoreProps.getProperty("keyPassword")
             } else {
-                val debugCfg = signingConfigs.getByName("debug")
-                storeFile = debugCfg.storeFile
-                storePassword = debugCfg.storePassword
-                keyAlias = debugCfg.keyAlias
-                keyPassword = debugCfg.keyPassword
+                throw GradleException(
+                    "Release signing requires keystore.properties and a valid release keystore file."
+                )
             }
         }
     }
